@@ -1,0 +1,3144 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>৬ সিটের অটো — রিয়েলিস্টিক ইনফিনিট ঢাকা সিমুলেটর</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: #1a2332;
+      font-family: 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+      color: #fff;
+      touch-action: none;
+    }
+    #game-container { position: fixed; inset: 0; width: 100%; height: 100%; }
+    canvas#three-canvas { display: block; width: 100%; height: 100%; }
+
+    /* Top HUD */
+    #hud {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 20; gap: 7px; flex-wrap: wrap;
+    }
+    .hud-group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .hud-card {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 12px;
+      padding: 6px 11px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.3);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .hud-label { font-size: 10.5px; color: #94a3b8; display: block; line-height: 1.1; }
+    .hud-val { font-size: 16px; font-weight: 800; color: #f8fafc; line-height: 1.2; }
+    .hud-val.money { color: #4ade80; }
+    .hud-val.fuel { color: #fbbf24; }
+    .hud-val.fuel.low { color: #f87171; animation: pulseSeat 0.5s infinite alternate; }
+    .hud-val.area { color: #fde047; font-size: 13.5px; }
+
+    /* 6-Seat Indicator */
+    .seats-box { display: flex; flex-direction: column; gap: 3px; }
+    .seats-row { display: flex; gap: 4px; }
+    .seat-dot {
+      width: 20px; height: 20px; border-radius: 6px;
+      background: rgba(255,255,255,0.1);
+      border: 1.5px solid rgba(255,255,255,0.22);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700; color: rgba(255,255,255,0.35);
+      transition: all 0.2s ease;
+    }
+    .seat-dot.filled {
+      background: linear-gradient(135deg, #22c55e, #15803d);
+      border-color: #86efac; color: #fff;
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.55);
+      transform: scale(1.06);
+    }
+    .seat-dot.full-pulse { animation: pulseSeat 0.55s infinite alternate; }
+    @keyframes pulseSeat {
+      from { transform: scale(1.04); box-shadow: 0 0 8px #4ade80; }
+      to { transform: scale(1.13); box-shadow: 0 0 16px #fde047; }
+    }
+
+    /* HUD Action Buttons */
+    .hud-btn {
+      pointer-events: auto; cursor: pointer;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #f8fafc; border-radius: 10px;
+      padding: 7px 10px; font-size: 12px; font-weight: 700;
+      display: flex; align-items: center; gap: 5px;
+      transition: transform 0.1s, background 0.15s;
+    }
+    .hud-btn:hover { background: rgba(30, 41, 59, 0.96); }
+    .hud-btn:active { transform: scale(0.95); }
+    .hud-btn.danger { background: rgba(185, 28, 28, 0.85); border-color: rgba(252,165,165,0.4); }
+
+    /* Destination Bar */
+    #dest-bar {
+      position: fixed; top: 68px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+      max-width: min(92vw, 700px); pointer-events: none; z-index: 21;
+    }
+    .dest-chip {
+      background: rgba(15, 23, 42, 0.9);
+      border: 1.5px solid rgba(56, 189, 248, 0.55);
+      border-radius: 999px; padding: 4px 11px;
+      font-size: 12px; font-weight: 700; color: #e0f2fe;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.35);
+      display: flex; align-items: center; gap: 5px;
+    }
+    .dest-chip.approaching {
+      border-color: #fde047; background: rgba(113, 63, 18, 0.92); color: #fef08a;
+      animation: pulseSeat 0.55s infinite alternate;
+    }
+
+    /* Live Open-World Mini-Map */
+    #minimap-wrap {
+      position: fixed; top: 68px; right: 12px;
+      width: 162px; height: 215px;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1.5px solid rgba(255,255,255,0.22);
+      border-radius: 14px; overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      z-index: 20; pointer-events: none;
+    }
+    #minimap-canvas { width: 100%; height: 100%; display: block; }
+
+    /* Rail Crossing Warning */
+    #rail-warning {
+      position: fixed; top: 112px; left: 50%; transform: translateX(-50%);
+      background: rgba(185, 28, 28, 0.94);
+      border: 2px solid #fde047;
+      border-radius: 12px; padding: 8px 18px;
+      font-size: 14px; font-weight: 800; color: #fff;
+      box-shadow: 0 8px 24px rgba(220, 38, 38, 0.5);
+      z-index: 26; display: none; pointer-events: none;
+      animation: pulseSeat 0.4s infinite alternate;
+    }
+    #rail-warning.show { display: block; }
+
+    /* Petrol Pump Manual Refuel Panel */
+    #refuel-panel {
+      position: fixed; bottom: 185px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.95);
+      border: 2px solid #fbbf24;
+      border-radius: 16px; padding: 12px 18px;
+      text-align: center; z-index: 27; display: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+      width: min(90vw, 350px);
+    }
+    #refuel-panel.active { display: block; }
+    .refuel-title { font-size: 14px; font-weight: 800; color: #fde047; margin-bottom: 4px; }
+    .refuel-sub { font-size: 12px; color: #cbd5e1; margin-bottom: 9px; }
+    .refuel-btn {
+      cursor: pointer; pointer-events: auto;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      border: none; color: #fff; font-weight: 900; font-size: 13.5px;
+      padding: 9px 18px; border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.45);
+    }
+
+    /* Stand Waiting Panel */
+    #stand-panel {
+      position: fixed; top: 118px; left: 50%; transform: translateX(-50%);
+      width: min(92vw, 390px);
+      background: rgba(15, 23, 42, 0.93);
+      backdrop-filter: blur(10px);
+      border: 2px solid #22c55e;
+      border-radius: 16px;
+      padding: 13px 16px;
+      text-align: center;
+      z-index: 25;
+      display: none;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.5);
+    }
+    #stand-panel.active { display: block; }
+    .stand-title { font-size: 15px; font-weight: 800; color: #86efac; margin-bottom: 4px; }
+    .stand-sub { font-size: 12px; color: #cbd5e1; margin-bottom: 9px; }
+    .bar-wrap {
+      width: 100%; height: 9px; background: rgba(255,255,255,0.12);
+      border-radius: 99px; overflow: hidden; margin-bottom: 7px;
+    }
+    .bar-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #4ade80);
+      transition: width 0.08s linear;
+    }
+    .bar-fill.patience { background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); }
+    .stand-actions { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+    .leave-btn {
+      cursor: pointer; pointer-events: auto;
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      border: none; color: #fff; font-weight: 800; font-size: 13px;
+      padding: 8px 16px; border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.4);
+    }
+
+    /* Passenger Dialogue Toast */
+    #dialogue-toast {
+      position: fixed; bottom: 132px; left: 50%; transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid rgba(250, 204, 21, 0.65);
+      color: #fef08a; padding: 8px 16px; border-radius: 999px;
+      font-size: 13px; font-weight: 700; max-width: 92vw; text-align: center;
+      z-index: 22; pointer-events: none;
+      opacity: 0; transition: opacity 0.25s ease;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    }
+    #dialogue-toast.show { opacity: 1; }
+
+    /* Bottom Speed & Status */
+    #bottom-center-hud {
+      position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 10px;
+      pointer-events: none; z-index: 20;
+    }
+    .speed-pill {
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(255,255,255,0.18);
+      border-radius: 999px; padding: 7px 16px;
+      font-size: 14px; font-weight: 800; color: #f8fafc;
+      display: flex; align-items: center; gap: 10px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .speed-pill.turbo-on {
+      border-color: #f97316;
+      box-shadow: 0 0 18px rgba(249, 115, 22, 0.65);
+    }
+    .turbo-badge {
+      background: linear-gradient(135deg, #f97316, #ef4444);
+      color: #fff; font-size: 11px; font-weight: 900;
+      padding: 2px 8px; border-radius: 999px; display: none;
+    }
+    .turbo-badge.active { display: inline-block; }
+
+    /* Touch Controls */
+    #touch-controls {
+      position: fixed; bottom: 14px; left: 14px; right: 14px;
+      display: flex; justify-content: space-between; align-items: flex-end;
+      pointer-events: none; z-index: 22;
+    }
+    .ctrl-cluster { display: flex; gap: 8px; pointer-events: auto; align-items: flex-end; }
+    .ctrl-btn {
+      width: 56px; height: 56px; border-radius: 16px;
+      background: rgba(15, 23, 42, 0.78);
+      border: 1.5px solid rgba(255,255,255,0.24);
+      color: #fff; font-size: 19px; font-weight: 800;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; backdrop-filter: blur(6px);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+    }
+    .ctrl-btn span { font-size: 9px; font-weight: 700; color: #cbd5e1; margin-top: 1px; }
+    .ctrl-btn:active, .ctrl-btn.pressed {
+      background: rgba(34, 197, 94, 0.88);
+      border-color: #bbf7d0; transform: scale(0.94);
+    }
+    .ctrl-btn.brake:active, .ctrl-btn.brake.pressed { background: rgba(239, 68, 68, 0.88); }
+    .ctrl-btn.horn { background: rgba(217, 119, 6, 0.8); }
+    .ctrl-btn.boost { background: rgba(234, 88, 12, 0.82); border-color: rgba(253, 186, 116, 0.55); }
+    .ctrl-btn.boost:active, .ctrl-btn.boost.pressed { background: rgba(249, 115, 22, 0.96); }
+
+    /* Start & Game Over Overlays */
+    .overlay {
+      position: fixed; inset: 0;
+      background: rgba(9, 14, 26, 0.78);
+      backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 50; padding: 14px;
+    }
+    .overlay.hidden { display: none; }
+    .modal-card {
+      width: min(94vw, 515px);
+      max-height: 92vh; overflow-y: auto;
+      background: linear-gradient(160deg, #0f172a, #1e293b);
+      border: 1.5px solid rgba(255,255,255,0.18);
+      border-radius: 22px; padding: 20px;
+      text-align: center;
+      box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    }
+    .badge {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(34, 197, 94, 0.18); border: 1px solid rgba(74, 222, 128, 0.45);
+      color: #86efac; font-size: 12px; font-weight: 800; margin-bottom: 8px;
+    }
+    .modal-card h1 { font-size: 26px; font-weight: 900; color: #f8fafc; margin-bottom: 6px; }
+    .modal-card p.subtitle { font-size: 13px; color: #cbd5e1; line-height: 1.5; margin-bottom: 12px; }
+    .rules-list {
+      text-align: left; background: rgba(0,0,0,0.28);
+      border-radius: 14px; padding: 11px 14px; margin-bottom: 15px;
+      font-size: 12.5px; color: #e2e8f0; line-height: 1.55;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .primary-btn {
+      width: 100%; padding: 13px; border-radius: 13px; border: none;
+      background: linear-gradient(135deg, #22c55e, #16a34a);
+      color: #fff; font-size: 16px; font-weight: 900; cursor: pointer;
+      box-shadow: 0 8px 24px rgba(34, 197, 94, 0.45);
+      transition: transform 0.12s;
+    }
+    .primary-btn:hover { filter: brightness(1.06); }
+    .primary-btn:active { transform: scale(0.98); }
+    .secondary-btn {
+      width: 100%; padding: 11px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08);
+      color: #f8fafc; font-size: 14px; font-weight: 800; cursor: pointer;
+      margin-top: 9px;
+    }
+    #newspaper-preview {
+      width: 100%; border-radius: 12px; margin: 10px 0;
+      border: 2px solid #cbd5e1; background: #fff;
+      display: block;
+    }
+
+    @media (max-width: 640px) {
+      .hud-card { padding: 5px 7px; }
+      .hud-val { font-size: 13.5px; }
+      .seat-dot { width: 17px; height: 17px; font-size: 10px; }
+      .ctrl-btn { width: 48px; height: 48px; font-size: 16px; }
+      #minimap-wrap { width: 118px; height: 156px; top: 64px; right: 8px; }
+      #bottom-center-hud { bottom: 72px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="three-canvas"></canvas>
+  </div>
+
+  <!-- Top HUD -->
+  <div id="hud">
+    <div class="hud-group">
+      <div class="hud-card">
+        <div class="seats-box">
+          <span class="hud-label">যাত্রী (৬ সিটের অটো)</span>
+          <div class="seats-row" id="seat-dots">
+            <div class="seat-dot" data-seat="0">১</div>
+            <div class="seat-dot" data-seat="1">২</div>
+            <div class="seat-dot" data-seat="2">৩</div>
+            <div class="seat-dot" data-seat="3">৪</div>
+            <div class="seat-dot" data-seat="4">৫</div>
+            <div class="seat-dot" data-seat="5">৬</div>
+          </div>
+        </div>
+        <div style="margin-left:3px;">
+          <span class="hud-val" id="seat-count">০/৬</span>
+        </div>
+      </div>
+
+      <div class="hud-card">
+        <div>
+          <span class="hud-label">মোট ভাড়া</span>
+          <span class="hud-val money" id="money-val">৳৫০</span>
+        </div>
+      </div>
+
+      <div class="hud-card">
+        <div>
+          <span class="hud-label">⛽ গ্যাস / চার্জ</span>
+          <span class="hud-val fuel" id="fuel-val">১০০%</span>
+        </div>
+      </div>
+
+      <div class="hud-card">
+        <div>
+          <span class="hud-label">বর্তমান এলাকা</span>
+          <span class="hud-val area" id="area-val">শাপলা চত্বর</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-group">
+      <button class="hud-btn" id="btn-mute" title="সাউন্ড অন/অফ">🔊 সাউন্ড</button>
+      <button class="hud-btn" id="btn-custom-audio" title="নিজের সাউন্ড ফাইল দিন">🎵 কাস্টম সাউন্ড</button>
+      <input type="file" id="custom-audio-input" accept="audio/*" style="display:none;" />
+      <button class="hud-btn" id="btn-cam" title="ক্যামেরা পরিবর্তন">🎥 ক্যামেরা</button>
+      <button class="hud-btn danger" id="btn-end-shift" title="শিফট শেষ করুন">📋 লগবুক</button>
+    </div>
+  </div>
+
+  <!-- Individual Passenger Destinations Bar -->
+  <div id="dest-bar"></div>
+
+  <!-- Live Open-World Mini-Map -->
+  <div id="minimap-wrap">
+    <canvas id="minimap-canvas" width="162" height="215"></canvas>
+  </div>
+
+  <!-- Railway Barrier Warning -->
+  <div id="rail-warning">🚆 বাংলাদেশ রেলওয়ে ট্রেন আসছে! লাইনসম্যান ব্লকার নামাচ্ছে — ব্রেক করুন!</div>
+
+  <!-- Petrol Pump Manual Refuel Panel -->
+  <div id="refuel-panel">
+    <div class="refuel-title" id="refuel-title">⛽ সিএনজি ও পেট্রোল পাম্প</div>
+    <div class="refuel-sub" id="refuel-sub">গ্যাস/চার্জ নিতে নিচে ক্লিক করুন অথবা F চাপুন (খরচ ৳২০)</div>
+    <button class="refuel-btn" id="btn-refuel">⛽ গ্যাস নিন (F চাপুন — ৳২০)</button>
+  </div>
+
+  <!-- Stand Waiting Panel -->
+  <div id="stand-panel">
+    <div class="stand-title" id="stand-title">🟢 স্ট্যান্ডে দাঁড়িয়েছেন — যাত্রী উঠছে...</div>
+    <div class="stand-sub" id="stand-sub">৬ জন ভরলেই গ্রিন সিগন্যাল পাবেন!</div>
+    <div style="text-align:left; font-size:11px; color:#94a3b8; margin-bottom:2px;">অপেক্ষার সময়: <span id="wait-sec">৮.৫</span> সেকেন্ড</div>
+    <div class="bar-wrap"><div class="bar-fill" id="wait-bar"></div></div>
+    <div style="text-align:left; font-size:11px; color:#94a3b8; margin-bottom:2px;">যাত্রীর ধৈর্য: <span id="patience-pct">১০০%</span></div>
+    <div class="bar-wrap"><div class="bar-fill patience" id="patience-bar"></div></div>
+    <div class="stand-actions">
+      <button class="leave-btn" id="btn-leave-early">🚀 এখনই টান দিন (W / ↑)</button>
+    </div>
+  </div>
+
+  <!-- Passenger Dialogue Toast -->
+  <div id="dialogue-toast">স্ট্যান্ডে নিজে ব্রেক করে থামালে যাত্রী উঠবে!</div>
+
+  <!-- Bottom Speed & Status -->
+  <div id="bottom-center-hud">
+    <div class="speed-pill" id="speed-pill">
+      <span id="speed-val">০ কিমি/ঘণ্টা</span>
+      <span class="turbo-badge" id="turbo-badge">🔥 TURBO</span>
+      <span style="color:#64748b;">|</span>
+      <span id="weight-label" style="color:#38bdf8;">খালি অটো</span>
+    </div>
+  </div>
+
+  <!-- Touch & On-Screen Controls -->
+  <div id="touch-controls">
+    <div class="ctrl-cluster">
+      <button class="ctrl-btn" id="ctrl-left">◀<span>বামে</span></button>
+      <button class="ctrl-btn" id="ctrl-right">▶<span>ডানে</span></button>
+    </div>
+    <div class="ctrl-cluster">
+      <button class="ctrl-btn horn" id="ctrl-horn">📢<span>হর্ন</span></button>
+      <button class="ctrl-btn boost" id="ctrl-boost">🔥<span>শিফট</span></button>
+      <button class="ctrl-btn brake" id="ctrl-brake">🛑<span>ব্রেক</span></button>
+      <button class="ctrl-btn" id="ctrl-gas">⚡<span>টান</span></button>
+    </div>
+  </div>
+
+  <!-- Start Modal -->
+  <div class="overlay" id="start-overlay">
+    <div class="modal-card">
+      <div class="badge">রিয়েলিস্টিক ইনফিনিট ঢাকা • ৬ সিটের অটো</div>
+      <h1>ঢাকা অটো সিমুলেটর</h1>
+      <p class="subtitle">ফাঁকা জায়গাহীন পূর্ণাঙ্গ ঢাকা শহর—মসজিদ, পুকুর-নদী, ফুটবল মাঠ, মিরপুর ও বঙ্গবন্ধু স্টেডিয়াম, বই সাংস্কৃতিক কেন্দ্র, কবরস্থান, ভিলেজ এলাকা, ড্রাইভেবল ফ্লাইওভার ও পেট্রোল পাম্প!</p>
+      <div class="rules-list">
+        <div>🌉 <b>ফ্লাইওভারে উঠুন ও নামুন:</b> মহাখালী ও কুড়িল ফ্লাইওভারের মাঝখানের র‍্যাম্প দিয়ে অটো চালিয়ে সরাসরি ফ্লাইওভারের ওপরে উঠতে ও নামতে পারবেন!</div>
+        <div>⛽ <b>পেট্রোল পাম্প ও গ্যাস সিস্টেম:</b> গাড়ি চালালে গ্যাস কমবে—পাম্পে গিয়ে দাঁড়িয়ে <b>F</b> চাপুন (৳২০ লাগবে), এমনিতে গ্যাস দেবে না!</div>
+        <div>🏟️ <b>জীবন্ত শহর:</b> খোলা ফুটওভার ব্রিজে মানুষ হাঁটছে, মাঠে বাচ্চারা ফুটবল খেলছে, রাস্তার ধারে বিলবোর্ড ও ডিশ/ওয়াইফাই খাম্বা-তার, আর সব গাড়ি রাস্তা দিয়েই চলবে।</div>
+        <div>💥 <b>রিয়েলিস্টিক ফিজিক্স:</b> ছোট গাড়িতে ধাক্কা দিলে সেটি ভেঙে কিছুক্ষণ পর গায়েব হবে; পথচারী ধাক্কা খেলে পড়ে ব্যথা পেয়ে আবার উঠবে (৩ বারে গায়েব)।</div>
+      </div>
+      <button class="primary-btn" id="btn-start">রাস্তায় নামুন</button>
+    </div>
+  </div>
+
+  <!-- Game Over / Logbook Modal -->
+  <div class="overlay hidden" id="gameover-overlay">
+    <div class="modal-card">
+      <div class="badge" id="gameover-badge">ঢাকা অটো লগবুক</div>
+      <h1 id="gameover-title" style="font-size:24px;">শিফট শেষ!</h1>
+      <p class="subtitle" id="gameover-desc" style="margin-bottom:8px;"></p>
+      <img id="newspaper-preview" alt="ঢাকা অটো লগবুক কার্ড" />
+      <button class="primary-btn" id="btn-restart">আবার রাস্তায় নামুন</button>
+      <button class="secondary-btn" id="btn-download-card">📥 হিসাব কার্ড সেভ করুন (PNG)</button>
+    </div>
+  </div>
+
+  <script>
+  (function() {
+    'use strict';
+
+    // ==================== SOFT EV AUDIO ENGINE + CUSTOM SOUND ====================
+    const AudioEngine = {
+      ctx: null, muted: false, motorOsc1: null, motorOsc2: null, motorGain: null, motorFilter: null,
+      customAudioEl: null, customAudioActive: false, initialized: false,
+
+      init() {
+        if (this.initialized) {
+          if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        try {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          this.ctx = new AC();
+          this.motorOsc1 = this.ctx.createOscillator();
+          this.motorOsc2 = this.ctx.createOscillator();
+          this.motorFilter = this.ctx.createBiquadFilter();
+          this.motorGain = this.ctx.createGain();
+          this.motorOsc1.type = 'sine';
+          this.motorOsc2.type = 'sine';
+          this.motorOsc1.frequency.value = 92;
+          this.motorOsc2.frequency.value = 184;
+          this.motorFilter.type = 'lowpass';
+          this.motorFilter.frequency.value = 260;
+          this.motorGain.gain.value = 0.0;
+          this.motorOsc1.connect(this.motorFilter);
+          this.motorOsc2.connect(this.motorFilter);
+          this.motorFilter.connect(this.motorGain);
+          this.motorGain.connect(this.ctx.destination);
+          this.motorOsc1.start();
+          this.motorOsc2.start();
+          this.initialized = true;
+        } catch (e) {}
+      },
+
+      loadCustomFile(file) {
+        if (!file) return;
+        try {
+          if (this.customAudioEl) this.customAudioEl.pause();
+          const el = new Audio(URL.createObjectURL(file));
+          el.loop = true; el.volume = 0.25;
+          this.customAudioEl = el;
+          this.customAudioActive = true;
+          if (!this.muted) el.play().catch(() => {});
+          showDialogue('🎵 আপনার কাস্টম সাউন্ড যুক্ত হয়েছে!', 2600);
+        } catch (e) {}
+      },
+
+      updateMotor(speedAbs, loadRatio, isTurbo) {
+        if (this.customAudioActive && this.customAudioEl) {
+          if (this.muted || !state.running || speedAbs < 0.4) {
+            if (!this.customAudioEl.paused) this.customAudioEl.pause();
+          } else {
+            if (this.customAudioEl.paused) this.customAudioEl.play().catch(() => {});
+            this.customAudioEl.playbackRate = Math.min(2.0, 0.75 + speedAbs * 0.025 + (isTurbo ? 0.28 : 0));
+            this.customAudioEl.volume = Math.min(0.45, 0.1 + speedAbs * 0.008);
+          }
+          if (this.motorGain && this.ctx) this.motorGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+          return;
+        }
+        if (!this.initialized || !this.ctx) return;
+        if (this.muted || !state.running || speedAbs < 0.35) {
+          this.motorGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.07);
+          return;
+        }
+        const t = this.ctx.currentTime;
+        const baseFreq = 86 + speedAbs * 6.5 + (isTurbo ? 45 : 0);
+        this.motorOsc1.frequency.setTargetAtTime(baseFreq, t, 0.08);
+        this.motorOsc2.frequency.setTargetAtTime(baseFreq * 1.5, t, 0.08);
+        this.motorFilter.frequency.setTargetAtTime(220 + speedAbs * 14 + (isTurbo ? 180 : 0), t, 0.08);
+        const vol = Math.min(0.036, 0.006 + speedAbs * 0.00075 + loadRatio * 0.004 + (isTurbo ? 0.01 : 0));
+        this.motorGain.gain.setTargetAtTime(vol, t, 0.08);
+      },
+
+      playTone(freq, type, dur, vol = 0.08, endFreq = null) {
+        if (this.muted || !this.initialized || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, t);
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, t + dur);
+        g.gain.setValueAtTime(vol, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g); g.connect(this.ctx.destination);
+        osc.start(t); osc.stop(t + dur);
+      },
+
+      playHorn() { this.playTone(480, 'triangle', 0.12, 0.085); setTimeout(() => this.playTone(620, 'triangle', 0.15, 0.075), 110); },
+      playRailBell() { this.playTone(1040, 'sine', 0.16, 0.055); setTimeout(() => this.playTone(1320, 'sine', 0.16, 0.045), 140); },
+      playRefuel() { this.playTone(340, 'sine', 0.14, 0.08, 680); setTimeout(() => this.playTone(680, 'sine', 0.18, 0.08, 920), 140); },
+      playTrainHorn() {
+        if (this.muted || !this.initialized || !this.ctx) return;
+        const t = this.ctx.currentTime;
+        [174.6, 220.0, 293.7].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const filt = this.ctx.createBiquadFilter();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(freq, t);
+          osc.frequency.linearRampToValueAtTime(freq * 0.985, t + 1.15);
+          filt.type = 'lowpass'; filt.frequency.value = 680;
+          g.gain.setValueAtTime(0.001, t);
+          g.gain.linearRampToValueAtTime(idx === 0 ? 0.085 : 0.055, t + 0.09);
+          g.gain.setValueAtTime(idx === 0 ? 0.08 : 0.05, t + 0.9);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 1.25);
+          osc.connect(filt); filt.connect(g); g.connect(this.ctx.destination);
+          osc.start(t); osc.stop(t + 1.28);
+        });
+      },
+      playBoard() { this.playTone(440, 'sine', 0.09, 0.07, 660); },
+      playFullSignal() {
+        this.playTone(523, 'sine', 0.11, 0.085);
+        setTimeout(() => this.playTone(659, 'sine', 0.11, 0.085), 100);
+        setTimeout(() => this.playTone(784, 'sine', 0.18, 0.095), 200);
+      },
+      playCoin() { this.playTone(900, 'sine', 0.09, 0.075, 1360); },
+      playJump() { this.playTone(150, 'sine', 0.14, 0.06, 290); },
+      playHit(heavy = false) { this.playTone(heavy ? 110 : 185, 'sawtooth', heavy ? 0.38 : 0.18, heavy ? 0.16 : 0.09, 36); },
+      playAngry() { this.playTone(250, 'triangle', 0.16, 0.07, 155); },
+      toggleMute() {
+        this.muted = !this.muted;
+        if (this.muted && this.customAudioEl) this.customAudioEl.pause();
+        document.getElementById('btn-mute').textContent = this.muted ? '🔇 মিউট' : '🔊 সাউন্ড';
+      }
+    };
+
+    // ==================== DHAKA GEOGRAPHY & NAMED STOPS ====================
+    const CORE_STOPS = [
+      { id: 'shapla',    name: 'শাপলা চত্বর',            x: -11.2, z: 400,   fare: 20, sideRoad: false },
+      { id: 'notredame', name: 'নটর ডেম স্কুল ও কলেজ',   x: 118,   z: 420,   fare: 25, sideRoad: true  },
+      { id: 'newmarket', name: 'ঢাকা নিউ মার্কেট',        x: -128,  z: 260,   fare: 30, sideRoad: true  },
+      { id: 'shahbagh',  name: 'শাহবাগ ও বই কেন্দ্র',     x: -11.2, z: 242,   fare: 25, sideRoad: false },
+      { id: 'farmgate',  name: 'ফার্মগেট মোড়',            x: -11.2, z: 54,    fare: 30, sideRoad: false },
+      { id: 'mirpur',    name: 'মিরপুর ক্রিকেট স্টেডিয়াম', x: -128,  z: -180,  fare: 40, sideRoad: true  },
+      { id: 'mohakhali', name: 'মহাখালী মোড়',            x: -11.2, z: -262,  fare: 35, sideRoad: false },
+      { id: 'banani',    name: 'বনানী ও গুলশান',          x: -11.2, z: -445,  fare: 40, sideRoad: false },
+      { id: 'bidya',     name: 'বনানী বিদ্যানিকেতন',      x: 122,   z: -430,  fare: 40, sideRoad: true  },
+      { id: 'kuril',     name: 'কুড়িল বিশ্বরোড',         x: -11.2, z: -782,  fare: 45, sideRoad: false },
+      { id: 'nikunja',   name: 'নিকুঞ্জ আবাসিক',          x: -11.2, z: -875,  fare: 45, sideRoad: false },
+      { id: 'airport',   name: 'বিমানবন্দর ও রেলস্টেশন',  x: -11.2, z: -1085, fare: 55, sideRoad: false },
+      { id: 'uttara',    name: 'উত্তরা সেক্টর ৭',         x: -11.2, z: -1290, fare: 60, sideRoad: false }
+    ];
+
+    const WORLD_STOPS = CORE_STOPS.map(s => Object.assign({}, s));
+
+    const EXTRA_DHAKA_AREAS = [
+      'গুলশান ১', 'গুলশান ২', 'উত্তরা সেক্টর ১৩', 'মিরপুর ১০', 'ধানমন্ডি ২৭',
+      'বাড্ডা লিংক রোড', 'রামপুরা ব্রিজ', 'মোহাম্মদপুর', 'বসুন্ধরা গেট', 'খিলক্ষেত',
+      'আব্দুল্লাহপুর', 'আগারগাঁও', 'শ্যামলী স্কয়ার', 'পল্টন মোড়', 'কাকরাইল', 'দিয়াবাড়ি'
+    ];
+
+    const BRAND_SHOPS = [
+      { name: 'GUCCI',         sub: 'MILANO • LUXURY',       bg: '#111827', fg: '#facc15', accent: '#15803d' },
+      { name: 'PRADA',         sub: 'MILANO • FASHION',      bg: '#0f172a', fg: '#f8fafc', accent: '#cbd5e1' },
+      { name: 'LOUIS VUITTON', sub: 'PARIS • COUTURE',       bg: '#3b2416', fg: '#fde68a', accent: '#d97706' },
+      { name: 'DIOR',          sub: 'PARIS • ATELIER',       bg: '#f8fafc', fg: '#0f172a', accent: '#64748b' },
+      { name: 'VERSACE',       sub: 'MILANO • GOLD',         bg: '#1c1917', fg: '#fbbf24', accent: '#ca8a04' },
+      { name: 'BALENCIAGA',    sub: 'PARIS • LUXURY',        bg: '#18181b', fg: '#ffffff', accent: '#a1a1aa' },
+      { name: 'OFF-WHITE',     sub: 'c/o VIRGIL ABLOH™',     bg: '#facc15', fg: '#111827', accent: '#111827' },
+      { name: 'CALVIN KLEIN',  sub: 'NEW YORK • WEAR',       bg: '#1e293b', fg: '#f1f5f9', accent: '#38bdf8' },
+      { name: 'SHIA',          sub: 'MODERN COUTURE',        bg: '#4c1d95', fg: '#f5d0fe', accent: '#c084fc' },
+      { name: 'ZARA',          sub: 'TREND COLLECTION',      bg: '#ffffff', fg: '#111827', accent: '#111827' },
+      { name: 'TOP TEN',       sub: 'টপ টেন • ফ্যাশন',       bg: '#991b1b', fg: '#fef08a', accent: '#f59e0b' },
+      { name: 'WALKER',        sub: 'ওয়াকার • ফুটওয়্যার',     bg: '#064e3b', fg: '#a7f3d0', accent: '#34d399' },
+      { name: 'AARONG',        sub: 'আড়ং • লাইফস্টাইল',      bg: '#7c2d12', fg: '#fed7aa', accent: '#fb923c' },
+      { name: 'APEX',          sub: 'এপেক্স • শ্যু গ্যালারি', bg: '#1e3a8a', fg: '#ffffff', accent: '#60a5fa' },
+      { name: 'BATA',          sub: 'বাটা • সুপারস্টোর',      bg: '#dc2626', fg: '#ffffff', accent: '#fecaca' }
+    ];
+
+    const BUILDING_PALETTES = [
+      '#e2e8f0', '#fed7aa', '#bae6fd', '#fde68a', '#fbcfe8',
+      '#bbf7d0', '#ddd6fe', '#f5d0c5', '#cbd5e1', '#fef3c7',
+      '#99f6e4', '#fecaca', '#e0e7ff', '#fdba74', '#a7f3d0', '#c4b5fd'
+    ];
+
+    const SHIRT_COLORS = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xa855f7, 0xec4899, 0x06b6d4, 0xf97316, 0xf8fafc, 0x14b8a6];
+    const PANTS_COLORS = [0x1e293b, 0x334155, 0x0f172a, 0x3f2e21, 0x1e3a5f, 0x374151];
+
+    // ==================== PROCEDURAL HTML CANVAS TEXTURES ====================
+    const textureCache = {};
+
+    function createRoadTexture(repeatY = 10) {
+      const key = 'road_' + repeatY;
+      if (textureCache[key]) return textureCache[key];
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#262b33';
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 3600; i++) {
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.05)';
+        ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+      }
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(10, 0, 6, 512);
+      ctx.fillRect(496, 0, 6, 512);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(247, 0, 5, 512);
+      ctx.fillRect(260, 0, 5, 512);
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.78)';
+      [94, 172, 340, 418].forEach(lx => {
+        for (let y = 14; y < 512; y += 64) ctx.fillRect(lx - 2, y, 4, 34);
+      });
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(1, repeatY);
+      tex.anisotropy = 8;
+      textureCache[key] = tex;
+      return tex;
+    }
+
+    function createSideRoadTexture(repeatX = 6) {
+      const key = 'side_' + repeatX;
+      if (textureCache[key]) return textureCache[key];
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#2d333c';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#e2e8f0';
+      ctx.fillRect(0, 8, 256, 5);
+      ctx.fillRect(0, 243, 256, 5);
+      ctx.fillStyle = '#facc15';
+      for (let x = 10; x < 256; x += 48) ctx.fillRect(x, 125, 28, 6);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, 1);
+      textureCache[key] = tex;
+      return tex;
+    }
+
+    function createSpeedBumpTexture() {
+      if (textureCache.bump) return textureCache.bump;
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const ctx = c.getContext('2d');
+      for (let x = 0; x < 256; x += 32) {
+        ctx.fillStyle = (x / 32) % 2 === 0 ? '#facc15' : '#111827';
+        ctx.fillRect(x, 0, 32, 64);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.repeat.set(4, 1);
+      textureCache.bump = tex;
+      return tex;
+    }
+
+    function createCurbTexture(rep = 8) {
+      const key = 'curb_' + rep;
+      if (textureCache[key]) return textureCache[key];
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 32;
+      const ctx = c.getContext('2d');
+      for (let x = 0; x < 256; x += 32) {
+        ctx.fillStyle = (x / 32) % 2 === 0 ? '#f8fafc' : '#111827';
+        ctx.fillRect(x, 0, 32, 32);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(rep, 1);
+      textureCache[key] = tex;
+      return tex;
+    }
+
+    function createBuildingFacadeTexture(baseHex, floors, cols, styleType = 0) {
+      const key = `fac_${baseHex}_${floors}_${cols}_${styleType}`;
+      if (textureCache[key]) return textureCache[key];
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 512;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = styleType === 1 ? '#0f172a' : baseHex;
+      ctx.fillRect(0, 0, 256, 512);
+      const fh = 512 / floors;
+      const cw = 256 / cols;
+      for (let f = 0; f < floors; f++) {
+        if (f === floors - 1) {
+          ctx.fillStyle = '#0f172a';
+          ctx.fillRect(0, f * fh, 256, fh);
+          continue;
+        }
+        ctx.fillStyle = styleType === 1 ? 'rgba(148,163,184,0.35)' : 'rgba(0,0,0,0.16)';
+        ctx.fillRect(0, f * fh + fh - 5, 256, 5);
+        for (let col = 0; col < cols; col++) {
+          const padX = styleType === 1 ? 3 : 8;
+          const wx = col * cw + padX;
+          const wy = f * fh + (styleType === 1 ? 5 : 10);
+          const ww = cw - padX * 2;
+          const wh = fh - (styleType === 1 ? 10 : 20);
+          const lit = ((f * 7 + col * 13) % 5) !== 0;
+          if (styleType === 1) ctx.fillStyle = lit ? '#38bdf8' : '#0284c7'; // Gulshan Glass Tower
+          else if (styleType === 2) ctx.fillStyle = lit ? '#fde68a' : '#475569'; // Uttara Modern
+          else ctx.fillStyle = lit ? '#fef08a' : '#334155';
+          ctx.fillRect(wx, wy, ww, wh);
+          ctx.strokeStyle = styleType === 1 ? '#0f172a' : 'rgba(255,255,255,0.5)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(wx, wy, ww, wh);
+        }
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = 4;
+      textureCache[key] = tex;
+      return tex;
+    }
+
+    function createBannerTexture(title, sub, bg, fg, accent = null) {
+      const key = `ban_${title}_${bg}_${fg}`;
+      if (textureCache[key]) return textureCache[key];
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 140;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 140);
+      ctx.strokeStyle = accent || fg;
+      ctx.lineWidth = 8;
+      ctx.strokeRect(6, 6, 500, 128);
+      ctx.fillStyle = fg;
+      ctx.font = 'bold 44px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, 256, 68);
+      ctx.font = 'bold 21px sans-serif';
+      ctx.fillStyle = accent || '#e2e8f0';
+      ctx.fillText(sub, 256, 112);
+      const tex = new THREE.CanvasTexture(c);
+      textureCache[key] = tex;
+      return tex;
+    }
+
+    function createAutoBackArtTexture() {
+      if (textureCache.autoArt) return textureCache.autoArt;
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#15803d';
+      ctx.fillRect(0, 0, 256, 128);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(6, 6, 244, 116);
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 34px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('৬ সিটের অটো', 128, 56);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('ঢাকা এক্সপ্রেস', 128, 96);
+      const tex = new THREE.CanvasTexture(c);
+      textureCache.autoArt = tex;
+      return tex;
+    }
+
+    function createBimanTexture() {
+      if (textureCache.biman) return textureCache.biman;
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 512, 128);
+      ctx.fillStyle = '#15803d'; ctx.fillRect(0, 82, 512, 18);
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(0, 100, 512, 12);
+      ctx.fillStyle = '#0f172a'; ctx.font = 'bold 34px sans-serif';
+      ctx.fillText('BIMAN BANGLADESH', 48, 54);
+      const tex = new THREE.CanvasTexture(c);
+      textureCache.biman = tex;
+      return tex;
+    }
+
+    // ==================== THREE.JS SCENE & LIGHTING ====================
+    const canvas = document.getElementById('three-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x93c5fd);
+    scene.fog = new THREE.Fog(0x93c5fd, 175, 470);
+
+    const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.3, 620);
+
+    const hemiLight = new THREE.HemisphereLight(0xfef9c3, 0x334155, 0.96);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff7ed, 1.25);
+    sunLight.position.set(85, 130, 80);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 15;
+    sunLight.shadow.camera.far = 380;
+    const sc = 115;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+
+    // ==================== REALISTIC ARTICULATED HUMANS ====================
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xc68642, roughness: 0.65 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+
+    function createHumanMesh(shirtColor, pantsColor, isSeated = false, hasHelmet = false) {
+      const g = new THREE.Group();
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.72 });
+      const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.8 });
+
+      const hips = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.16, 0.22), pantsMat);
+      hips.position.y = isSeated ? 0.42 : 0.84;
+      g.add(hips);
+
+      function makeLeg(xOff) {
+        const legPivot = new THREE.Group();
+        legPivot.position.set(xOff, isSeated ? 0.40 : 0.80, 0);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.068, 0.40, 8), pantsMat);
+        if (isSeated) { thigh.rotation.x = -Math.PI / 2; thigh.position.set(0, -0.02, 0.19); }
+        else { thigh.position.set(0, -0.20, 0); }
+        legPivot.add(thigh);
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.052, 0.38, 8), pantsMat);
+        shin.position.set(0, isSeated ? -0.21 : -0.57, isSeated ? 0.37 : 0);
+        legPivot.add(shin);
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.075, 0.21), shoeMat);
+        shoe.position.set(0, isSeated ? -0.40 : -0.76, isSeated ? 0.41 : 0.05);
+        legPivot.add(shoe);
+        return legPivot;
+      }
+
+      const leftLeg = makeLeg(-0.105);
+      const rightLeg = makeLeg(0.105);
+      g.add(leftLeg, rightLeg);
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.17, 0.50, 10), shirtMat);
+      torso.scale.set(1.12, 1, 0.68);
+      torso.position.y = isSeated ? 0.74 : 1.15;
+      torso.castShadow = true;
+      g.add(torso);
+
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.065, 0.09, 8), skinMat);
+      neck.position.y = isSeated ? 1.02 : 1.43;
+      g.add(neck);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), skinMat);
+      head.scale.set(0.92, 1.06, 0.96);
+      head.position.y = isSeated ? 1.16 : 1.57;
+      g.add(head);
+
+      if (hasHelmet) {
+        const helm = new THREE.Mesh(
+          new THREE.SphereGeometry(0.165, 12, 10),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.25, metalness: 0.35 })
+        );
+        helm.position.y = isSeated ? 1.18 : 1.59;
+        g.add(helm);
+      } else {
+        const hair = new THREE.Mesh(new THREE.SphereGeometry(0.148, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+        hair.position.y = isSeated ? 1.18 : 1.59;
+        g.add(hair);
+      }
+
+      function makeArm(xOff) {
+        const armPivot = new THREE.Group();
+        armPivot.position.set(xOff, isSeated ? 0.94 : 1.35, 0);
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.27, 8), shirtMat);
+        upper.position.y = -0.13;
+        armPivot.add(upper);
+        const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.04, 0.26, 8), skinMat);
+        fore.position.y = -0.37;
+        armPivot.add(fore);
+        if (isSeated) armPivot.rotation.x = -0.45;
+        return armPivot;
+      }
+
+      const leftArm = makeArm(-0.25);
+      const rightArm = makeArm(0.25);
+      g.add(leftArm, rightArm);
+
+      g.userData.leftLeg = leftLeg;
+      g.userData.rightLeg = rightLeg;
+      g.userData.leftArm = leftArm;
+      g.userData.rightArm = rightArm;
+      return g;
+    }
+
+    // ==================== REALISTIC TREES ====================
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.92 });
+    const leafMats = [
+      new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.85 }),
+      new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.85 })
+    ];
+
+    function createRealisticTree(scale = 1) {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.36, 2.7, 7), trunkMat);
+      trunk.position.y = 1.35; trunk.castShadow = true; g.add(trunk);
+      const offsets = [[0, 3.6, 0, 1.55], [-0.9, 3.1, 0.4, 1.1], [0.85, 3.2, -0.35, 1.12], [0.1, 4.4, -0.2, 1.0]];
+      offsets.forEach((o, i) => {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(o[3], 1), leafMats[i % leafMats.length]);
+        puff.position.set(o[0], o[1], o[2]); puff.scale.y = 0.82; puff.castShadow = true; g.add(puff);
+      });
+      g.scale.setScalar(scale);
+      return g;
+    }
+
+    // ==================== DIVERSE BUILDINGS, MOSQUES, PONDS, FIELDS, VILLAGES ====================
+    const shopGlassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.34, roughness: 0.08, metalness: 0.15 });
+    const shopFrameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35, metalness: 0.55 });
+    const shopInteriorMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+    const rackColors = [0xef4444, 0x3b82f6, 0x10b981, 0xf59e0b, 0xec4899, 0x8b5cf6];
+    const waterMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.14, metalness: 0.35 });
+
+    function createBrandBuilding(w, h, d, seed, faceDir = 1) {
+      const g = new THREE.Group();
+      const pal = BUILDING_PALETTES[Math.abs(seed) % BUILDING_PALETTES.length];
+      const styleType = Math.abs(seed) % 3; // 0 = colorful Dhaka, 1 = Gulshan Glass Tower, 2 = Uttara Modern
+      const floors = Math.max(3, Math.floor(h / 3.4));
+      const cols = Math.max(3, Math.floor(w / 2.8));
+
+      const facTex = createBuildingFacadeTexture(pal, floors, cols, styleType);
+      const bodyMat = new THREE.MeshStandardMaterial({
+        map: facTex,
+        roughness: styleType === 1 ? 0.22 : 0.75,
+        metalness: styleType === 1 ? 0.42 : 0.05
+      });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bodyMat);
+      body.position.y = h / 2; body.castShadow = true; body.receiveShadow = true; g.add(body);
+
+      // Stepped penthouse / roof detail for variety
+      if (h > 18) {
+        const crown = new THREE.Mesh(
+          new THREE.BoxGeometry(w * 0.72, 3.2, d * 0.72),
+          new THREE.MeshStandardMaterial({ color: styleType === 1 ? 0x1e293b : 0x64748b, roughness: 0.6 })
+        );
+        crown.position.y = h + 1.6;
+        g.add(crown);
+      } else {
+        const parapet = new THREE.Mesh(
+          new THREE.BoxGeometry(w + 0.3, 0.55, d + 0.3),
+          new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 })
+        );
+        parapet.position.y = h + 0.25;
+        g.add(parapet);
+      }
+
+      // Ground-floor Glass Storefront + Brand Signboard
+      const brand = BRAND_SHOPS[Math.abs(seed * 3 + 5) % BRAND_SHOPS.length];
+      const shopH = 3.5;
+      const frontX = faceDir * (w / 2 + 0.06);
+
+      const interior = new THREE.Mesh(new THREE.PlaneGeometry(d - 1.2, shopH - 0.5), shopInteriorMat);
+      interior.rotation.y = faceDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      interior.position.set(frontX + faceDir * 0.02, shopH / 2 + 0.15, 0);
+      g.add(interior);
+
+      for (let r = -1; r <= 1; r++) {
+        const rack = new THREE.Mesh(
+          new THREE.BoxGeometry(0.35, 1.5, 1.35),
+          new THREE.MeshStandardMaterial({ color: rackColors[(Math.abs(seed) + r + 3) % rackColors.length], roughness: 0.6 })
+        );
+        rack.position.set(frontX + faceDir * 0.18, 1.0, r * (d * 0.24));
+        g.add(rack);
+      }
+
+      const glassPane = new THREE.Mesh(new THREE.BoxGeometry(0.08, shopH - 0.35, d - 0.9), shopGlassMat);
+      glassPane.position.set(frontX + faceDir * 0.42, shopH / 2 + 0.15, 0);
+      g.add(glassPane);
+
+      [-d / 2 + 0.5, 0, d / 2 - 0.5].forEach(pz => {
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(0.18, shopH, 0.16), shopFrameMat);
+        pil.position.set(frontX + faceDir * 0.42, shopH / 2, pz);
+        g.add(pil);
+      });
+
+      const awning = new THREE.Mesh(
+        new THREE.BoxGeometry(1.1, 0.22, d - 0.5),
+        new THREE.MeshStandardMaterial({ color: brand.accent || 0x1e293b, roughness: 0.65 })
+      );
+      awning.position.set(frontX + faceDir * 0.55, shopH + 0.12, 0);
+      g.add(awning);
+
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(Math.min(d - 0.6, 11.5), 2.2),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(brand.name, brand.sub, brand.bg, brand.fg, brand.accent) })
+      );
+      sign.rotation.y = faceDir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      sign.position.set(frontX + faceDir * 0.52, shopH + 1.45, 0);
+      g.add(sign);
+
+      return g;
+    }
+
+    function createMosqueMesh(name = 'জামে মসজিদ') {
+      const g = new THREE.Group();
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+      const greenDome = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.35, metalness: 0.2 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8, roughness: 0.2 });
+
+      const hall = new THREE.Mesh(new THREE.BoxGeometry(16, 7.5, 18), whiteMat);
+      hall.position.y = 3.75; hall.castShadow = true; g.add(hall);
+
+      // Central Green Dome
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(5.2, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), greenDome);
+      dome.position.y = 7.3; g.add(dome);
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 2.2, 8), goldMat);
+      spire.position.y = 13.2; g.add(spire);
+
+      // Tall Minarets on corners
+      [[-7.2, -8.2], [7.2, -8.2], [-7.2, 8.2], [7.2, 8.2]].forEach((m, idx) => {
+        const mh = idx < 2 ? 17 : 12;
+        const min = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.05, mh, 10), whiteMat);
+        min.position.set(m[0], mh / 2, m[1]); g.add(min);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(1.1, 2.4, 10), greenDome);
+        cap.position.set(m[0], mh + 1.2, m[1]); g.add(cap);
+      });
+
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(11, 2.2),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(name, 'বায়তুল মামুর • ঢাকা', '#064e3b', '#fde047') })
+      );
+      sign.position.set(0, 6.2, 9.15);
+      g.add(sign);
+      return g;
+    }
+
+    function createPondMesh(w = 34, d = 26) {
+      const g = new THREE.Group();
+      const bank = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 5, 0.35, d + 5),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.92 })
+      );
+      bank.position.y = 0.16; g.add(bank);
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(w, d), waterMat);
+      water.rotation.x = -Math.PI / 2; water.position.y = 0.36; g.add(water);
+      // Concrete Ghat steps
+      const ghat = new THREE.Mesh(new THREE.BoxGeometry(6, 0.45, 3.5), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+      ghat.position.set(0, 0.32, d / 2 + 0.5); g.add(ghat);
+      return g;
+    }
+
+    function createVillageCluster() {
+      const g = new THREE.Group();
+      const tinMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.45, roughness: 0.55 });
+      const mudWalls = [0xfde68a, 0xfed7aa, 0xe2e8f0, 0xd9f99d];
+      [[-10, -8], [8, -6], [-6, 10], [10, 9]].forEach((pos, idx) => {
+        const house = new THREE.Mesh(
+          new THREE.BoxGeometry(7.5, 3.2, 5.5),
+          new THREE.MeshStandardMaterial({ color: mudWalls[idx % mudWalls.length], roughness: 0.85 })
+        );
+        house.position.set(pos[0], 1.6, pos[1]); house.castShadow = true; g.add(house);
+        const roof = new THREE.Mesh(new THREE.ConeGeometry(5.6, 2.2, 4), tinMat);
+        roof.rotation.y = Math.PI / 4; roof.position.set(pos[0], 4.2, pos[1]); g.add(roof);
+      });
+      const t1 = createRealisticTree(1.2); t1.position.set(0, 0, 0); g.add(t1);
+      const t2 = createRealisticTree(1.0); t2.position.set(-14, 0, 4); g.add(t2);
+      return g;
+    }
+
+    const footballFields = [];
+    function createFootballPlayground(cx, cz) {
+      const g = new THREE.Group();
+      const turf = new THREE.Mesh(
+        new THREE.PlaneGeometry(36, 24),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.92 })
+      );
+      turf.rotation.x = -Math.PI / 2; turf.position.set(cx, 0.08, cz); g.add(turf);
+
+      // White field lines & goalposts
+      const lineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const midLine = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 23), lineMat);
+      midLine.rotation.x = -Math.PI / 2; midLine.position.set(cx, 0.1, cz); g.add(midLine);
+
+      [-16.5, 16.5].forEach(gx => {
+        const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.6, 6), lineMat);
+        postL.position.set(cx + gx, 1.3, cz - 2.8); g.add(postL);
+        const postR = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.6, 6), lineMat);
+        postR.position.set(cx + gx, 1.3, cz + 2.8); g.add(postR);
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 5.7, 6), lineMat);
+        bar.rotation.x = Math.PI / 2; bar.position.set(cx + gx, 2.6, cz); g.add(bar);
+      });
+
+      // Football + 6 Animated Players playing!
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      ball.position.set(cx, 0.36, cz); g.add(ball);
+
+      const players = [];
+      for (let i = 0; i < 6; i++) {
+        const teamCol = i < 3 ? 0xef4444 : 0x3b82f6;
+        const p = createHumanMesh(teamCol, 0x0f172a, false);
+        p.position.set(cx + (i < 3 ? -6 : 6), 0.1, cz + (i % 3 - 1) * 5);
+        g.add(p);
+        players.push({ mesh: p, baseX: cx + (i < 3 ? -5 : 5), baseZ: cz + (i % 3 - 1) * 5, phase: i * 1.1 });
+      }
+      scene.add(g);
+      footballFields.push({ cx, cz, ball, players });
+    }
+
+    function buildStadium(cx, cz, title, sub) {
+      const g = new THREE.Group();
+      // Lush oval pitch
+      const pitch = new THREE.Mesh(
+        new THREE.CylinderGeometry(28, 28, 0.3, 28),
+        new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.9 })
+      );
+      pitch.position.set(cx, 0.15, cz); g.add(pitch);
+
+      // Tiered stadium stands ring
+      const standMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
+      const standOuter = new THREE.Mesh(new THREE.TorusGeometry(32, 5.2, 8, 28), standMat);
+      standOuter.rotation.x = Math.PI / 2;
+      standOuter.position.set(cx, 5.5, cz);
+      standOuter.scale.set(1, 1, 1.4);
+      g.add(standOuter);
+
+      // 4 Tall Floodlight Towers
+      [[-28, -28], [28, -28], [-28, 28], [28, 28]].forEach(fl => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.9, 28, 8), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
+        pole.position.set(cx + fl[0], 14, cz + fl[1]); g.add(pole);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(5.5, 3.2, 1.0), new THREE.MeshBasicMaterial({ color: 0xfef9c3 }));
+        head.position.set(cx + fl[0], 28.5, cz + fl[1]);
+        head.lookAt(cx, 0, cz);
+        g.add(head);
+      });
+
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(24, 3.8),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(title, sub, '#0f172a', '#fde047') })
+      );
+      sign.position.set(cx, 12.5, cz + 36);
+      g.add(sign);
+      scene.add(g);
+    }
+
+    // ==================== PETROL PUMPS / CNG STATIONS ====================
+    const petrolPumps = [
+      { id: 'pump1', name: 'ফার্মগেট সিএনজি ও পেট্রোল পাম্প', x: 20, z: 12 },
+      { id: 'pump2', name: 'বনানী পদ্মা ফিলিং স্টেশন',        x: 20, z: -375 },
+      { id: 'pump3', name: 'নিকুঞ্জ যমুনা সিএনজি পাম্প',        x: 20, z: -915 },
+      { id: 'pump4', name: 'উত্তরা মেঘনা ফিলিং স্টেশন',        x: 20, z: -1240 }
+    ];
+
+    function buildPetrolPump(p) {
+      const g = new THREE.Group();
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(14, 0.16, 18), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.9 }));
+      pad.position.set(p.x, 0.08, p.z); g.add(pad);
+
+      // Glowing yellow refuel bay marker
+      const bay = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.5, 9),
+        new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.28 })
+      );
+      bay.rotation.x = -Math.PI / 2; bay.position.set(p.x - 1.5, 0.18, p.z); g.add(bay);
+
+      // Green-Yellow Canopy
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.9, 15.5), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 }));
+      roof.position.set(p.x, 5.4, p.z); roof.castShadow = true; g.add(roof);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(12.7, 0.3, 15.7), new THREE.MeshStandardMaterial({ color: 0xfacc15 }));
+      trim.position.set(p.x, 5.0, p.z); g.add(trim);
+
+      // Pillars & Fuel Dispensers
+      [[-4.5, -5.5], [4.5, -5.5], [-4.5, 5.5], [4.5, 5.5]].forEach(c => {
+        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 5.2, 8), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+        pil.position.set(p.x + c[0], 2.6, p.z + c[1]); g.add(pil);
+      });
+      [-2.5, 2.5].forEach(dz => {
+        const disp = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.9), new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.4 }));
+        disp.position.set(p.x + 2.5, 1.1, p.z + dz); g.add(disp);
+      });
+
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(12, 2.2),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(p.name, '⛽ গ্যাস ও চার্জ — F চাপুন (৳২০)', '#064e3b', '#fde047') })
+      );
+      sign.rotation.y = -Math.PI / 2;
+      sign.position.set(p.x - 6.3, 5.4, p.z);
+      g.add(sign);
+      scene.add(g);
+    }
+
+    // ==================== DRIVEABLE FLYOVERS WITH RAMPS UP & DOWN ====================
+    const driveableFlyovers = [
+      { name: 'মহাখালী ফ্লাইওভার', zSouthBase: -40, zSouthTop: -82, zNorthTop: -202, zNorthBase: -244, deckY: 8.4, hasWings: false },
+      { name: 'কুড়িল ফ্লাইওভার',   zSouthBase: -560, zSouthTop: -602, zNorthTop: -722, zNorthBase: -764, deckY: 8.4, hasWings: true }
+    ];
+
+    function getFlyoverDeckY(x, z) {
+      if (Math.abs(x) > 5.7) return null;
+      for (const f of driveableFlyovers) {
+        if (z <= f.zSouthBase && z >= f.zNorthBase) {
+          if (z > f.zSouthTop) {
+            // South Ramp UP (zSouthBase -> zSouthTop)
+            const t = (f.zSouthBase - z) / (f.zSouthBase - f.zSouthTop);
+            return t * f.deckY;
+          } else if (z < f.zNorthTop) {
+            // North Ramp DOWN (zNorthTop -> zNorthBase)
+            const t = (z - f.zNorthBase) / (f.zNorthTop - f.zNorthBase);
+            return t * f.deckY;
+          } else {
+            return f.deckY;
+          }
+        }
+      }
+      return null;
+    }
+
+    function buildDriveableFlyover(f) {
+      const concMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+      const roadMat = new THREE.MeshStandardMaterial({ map: createRoadTexture(6), roughness: 0.88 });
+      const flatLen = f.zSouthTop - f.zNorthTop;
+      const flatMidZ = (f.zSouthTop + f.zNorthTop) / 2;
+
+      // Elevated Flat Deck
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.9, flatLen), concMat);
+      deck.position.set(0, f.deckY - 0.45, flatMidZ); deck.castShadow = true; scene.add(deck);
+      const deckTop = new THREE.Mesh(new THREE.PlaneGeometry(10.8, flatLen), roadMat);
+      deckTop.rotation.x = -Math.PI / 2; deckTop.position.set(0, f.deckY + 0.02, flatMidZ); scene.add(deckTop);
+
+      // Guardrails on flat deck
+      [-5.5, 5.5].forEach(rx => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.1, flatLen), concMat);
+        rail.position.set(rx, f.deckY + 0.55, flatMidZ); scene.add(rail);
+      });
+
+      // Sloped South Entry Ramp & North Exit Ramp (smoothly driveable!)
+      const rampRun = f.zSouthBase - f.zSouthTop; // 42m
+      const rampLen = Math.hypot(rampRun, f.deckY);
+      const rampAngle = Math.atan2(f.deckY, rampRun);
+
+      // South Ramp (rises going North -Z)
+      const sRamp = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.85, rampLen), concMat);
+      sRamp.position.set(0, f.deckY / 2 - 0.42, (f.zSouthBase + f.zSouthTop) / 2);
+      sRamp.rotation.x = rampAngle;
+      scene.add(sRamp);
+
+      const sRampTop = new THREE.Mesh(new THREE.PlaneGeometry(10.6, rampLen), roadMat);
+      sRampTop.position.set(0, f.deckY / 2 + 0.03, (f.zSouthBase + f.zSouthTop) / 2);
+      sRampTop.rotation.x = -Math.PI / 2 + rampAngle;
+      scene.add(sRampTop);
+
+      // North Ramp (descends going North -Z)
+      const nRamp = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.85, rampLen), concMat);
+      nRamp.position.set(0, f.deckY / 2 - 0.42, (f.zNorthTop + f.zNorthBase) / 2);
+      nRamp.rotation.x = -rampAngle;
+      scene.add(nRamp);
+
+      const nRampTop = new THREE.Mesh(new THREE.PlaneGeometry(10.6, rampLen), roadMat);
+      nRampTop.position.set(0, f.deckY / 2 + 0.03, (f.zNorthTop + f.zNorthBase) / 2);
+      nRampTop.rotation.x = -Math.PI / 2 - rampAngle;
+      scene.add(nRampTop);
+
+      // Central piers under flat deck
+      for (let z = f.zSouthTop; z >= f.zNorthTop; z -= 24) {
+        const pier = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.2, f.deckY - 0.5, 12), concMat);
+        pier.position.set(0, (f.deckY - 0.5) / 2, z); pier.castShadow = true; scene.add(pier);
+      }
+
+      if (f.hasWings) {
+        [-1, 1].forEach(side => {
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(38, 0.9, 8.2), concMat);
+          wing.position.set(side * 24, f.deckY - 1.4, flatMidZ);
+          wing.rotation.z = side * -0.12;
+          scene.add(wing);
+        });
+      }
+
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.5, 2.2),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(f.name, '⬆ র‍্যাম্প দিয়ে ওপরে উঠুন ⬆', '#0f172a', '#fde047') })
+      );
+      sign.position.set(0, f.deckY + 2.0, f.zSouthTop + 0.5);
+      scene.add(sign);
+    }
+
+    // ==================== TRANSPARENT FOOTOVER BRIDGES + WALKING PEOPLE + BILLBOARDS ====================
+    const bridgeWalkers = [];
+    function buildFootoverBridgeWithWalkers(zPos, label, adTitle, adSub, adBg) {
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.4, metalness: 0.5 });
+      const glassRail = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.34, roughness: 0.1 });
+
+      // Floor deck
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(36, 0.45, 3.6), steelMat);
+      deck.position.set(0, 6.4, zPos); scene.add(deck);
+
+      // Transparent glass railings so pedestrians walking overhead are 100% visible!
+      [-1.7, 1.7].forEach(rz => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(36, 1.25, 0.08), glassRail);
+        rail.position.set(0, 7.25, zPos + rz); scene.add(rail);
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(36, 0.12, 0.14), steelMat);
+        topBar.position.set(0, 7.9, zPos + rz); scene.add(topBar);
+      });
+
+      // Support legs & stairs
+      [-17.4, 17.4].forEach(px => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(1.1, 6.6, 3.4), steelMat);
+        leg.position.set(px, 3.3, zPos); scene.add(leg);
+      });
+
+      // Vibrant Billboard mounted on side of footover bridge
+      const billboard = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 2.5),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(adTitle, adSub, adBg, '#fde047') })
+      );
+      billboard.position.set(0, 9.2, zPos + 1.85);
+      scene.add(billboard);
+
+      // 6 Animated Pedestrians walking across the footover bridge!
+      for (let i = 0; i < 6; i++) {
+        const p = createHumanMesh(SHIRT_COLORS[(i * 2) % SHIRT_COLORS.length], PANTS_COLORS[i % PANTS_COLORS.length], false);
+        const dir = i % 2 === 0 ? 1 : -1;
+        p.position.set(-14 + i * 5.2, 6.65, zPos + (dir > 0 ? 0.6 : -0.6));
+        p.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        scene.add(p);
+        bridgeWalkers.push({ mesh: p, dir, speed: 1.8 + Math.random() * 1.0, phase: i });
+      }
+    }
+
+    // ==================== CORE LANDMARKS, RAILWAY, AIRPORT & PLANES ====================
+    const speedBumps = [];
+    const uturnGaps = [325, 165, -315, -515, -830, -965, -1185];
+    const sideRoadZs = [420, 260, 70, -180, -430, -670, -870, -1085, -1290];
+
+    const railCrossing = {
+      z: -1030, state: 'open', timer: 14, barrierAngle: 0, trainX: -220,
+      trainActive: false, trainDir: 1, bellTimer: 0, hornTimer: 0,
+      barriers: [], lights: [], trainGroup: null, linesman: null, linesmanFlag: null
+    };
+    const airportPlanes = [];
+
+    function buildSchoolCampus(cx, cz, title, sub, wallCol) {
+      const grp = new THREE.Group();
+      // Dedicated paved road connecting directly to the school front!
+      const accessRoad = new THREE.Mesh(
+        new THREE.PlaneGeometry(180, 15.5),
+        new THREE.MeshStandardMaterial({ map: createSideRoadTexture(8), roughness: 0.88 })
+      );
+      accessRoad.rotation.x = -Math.PI / 2;
+      accessRoad.position.set(cx - 55, 0.03, cz);
+      grp.add(accessRoad);
+
+      const bld = new THREE.Mesh(
+        new THREE.BoxGeometry(34, 15, 22),
+        new THREE.MeshStandardMaterial({ map: createBuildingFacadeTexture(wallCol, 4, 7, 2), roughness: 0.75 })
+      );
+      bld.position.set(cx, 7.5, cz - 24); bld.castShadow = true; grp.add(bld);
+      const field = new THREE.Mesh(new THREE.PlaneGeometry(34, 16), new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.95 }));
+      field.rotation.x = -Math.PI / 2; field.position.set(cx, 0.05, cz - 14); grp.add(field);
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(14, 3.2),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(title, sub, '#1e3a8a', '#fde047') })
+      );
+      sign.position.set(cx, 11.2, cz - 12.8); grp.add(sign);
+      scene.add(grp);
+    }
+
+    function buildBangladeshTrain() {
+      const trainGrp = new THREE.Group();
+      const locoGreen = new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.42, metalness: 0.25 });
+      const locoYellow = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+      const coachRed = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.48 });
+      const coachGreen = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.48 });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 });
+      const bogieMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8, metalness: 0.4 });
+      const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.30, roughness: 0.08 });
+
+      const loco = new THREE.Group();
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.7, 3.2), bogieMat);
+      chassis.position.y = 0.85; loco.add(chassis);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(10.5, 2.7, 2.95), locoGreen);
+      hood.position.set(-1.6, 2.5, 0); hood.castShadow = true; loco.add(hood);
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.45, 3.04), locoYellow);
+      stripe.position.set(0, 1.9, 0); loco.add(stripe);
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.75, 2.85), locoGreen);
+      nose.position.set(5.4, 2.05, 0); loco.add(nose);
+      const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.25, 2.75), glassMat);
+      cabGlass.position.set(5.1, 3.4, 0); loco.add(cabGlass);
+      const locoDriver = createHumanMesh(0x38bdf8, 0x0f172a, true);
+      locoDriver.rotation.y = Math.PI / 2; locoDriver.position.set(5.0, 2.45, 0.35); loco.add(locoDriver);
+      const locoRoof = new THREE.Mesh(new THREE.BoxGeometry(14.0, 0.35, 3.05), roofMat);
+      locoRoof.position.set(-0.2, 4.15, 0); loco.add(locoRoof);
+      const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      [-0.65, 0.65].forEach(z => {
+        const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.2, 10), hlMat);
+        hl.rotation.z = Math.PI / 2; hl.position.set(7.3, 2.25, z); loco.add(hl);
+      });
+      trainGrp.add(loco);
+
+      for (let c = 1; c <= 6; c++) {
+        const coach = new THREE.Group();
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(15.2, 1.35, 3.15), coachGreen);
+        lower.position.y = 1.45; lower.castShadow = true; coach.add(lower);
+        const redBand = new THREE.Mesh(new THREE.BoxGeometry(15.24, 0.5, 3.18), coachRed);
+        redBand.position.y = 1.95; coach.add(redBand);
+        const winGlass = new THREE.Mesh(new THREE.BoxGeometry(14.6, 1.35, 3.04), glassMat);
+        winGlass.position.y = 2.85; coach.add(winGlass);
+        for (let px = -7.3; px <= 7.35; px += 2.43) {
+          [-1.52, 1.52].forEach(pz => {
+            const pil = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.45, 0.14), coachGreen);
+            pil.position.set(px, 2.85, pz); coach.add(pil);
+          });
+        }
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(15.3, 0.45, 3.22), roofMat);
+        roof.position.y = 3.78; coach.add(roof);
+        for (let px = -5.8; px <= 5.8; px += 2.3) {
+          [-0.85, 0.85].forEach((pz, sIdx) => {
+            const pax = createHumanMesh(SHIRT_COLORS[(c * 5 + Math.abs(Math.round(px)) + sIdx) % SHIRT_COLORS.length], PANTS_COLORS[(c + sIdx) % PANTS_COLORS.length], true);
+            pax.position.set(px, 1.85, pz); pax.rotation.y = pz > 0 ? Math.PI : 0; coach.add(pax);
+          });
+        }
+        coach.position.set(-c * 16.4, 0, 0);
+        trainGrp.add(coach);
+      }
+      return trainGrp;
+    }
+
+    function buildAirportAndPlanes() {
+      const az = -1085, ax = -95;
+      const grp = new THREE.Group();
+      // Dedicated smooth Airport Approach Road connecting Airport Terminal cleanly to Airport Road!
+      const approach = new THREE.Mesh(
+        new THREE.PlaneGeometry(95, 16),
+        new THREE.MeshStandardMaterial({ map: createSideRoadTexture(5), roughness: 0.88 })
+      );
+      approach.rotation.x = -Math.PI / 2; approach.position.set(-48, 0.03, az); grp.add(approach);
+
+      const termGlass = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.5 });
+      const termWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.65 });
+      const termBody = new THREE.Mesh(new THREE.BoxGeometry(44, 15, 76), termGlass);
+      termBody.position.set(ax, 7.5, az); termBody.castShadow = true; grp.add(termBody);
+      const termRoof = new THREE.Mesh(new THREE.BoxGeometry(52, 2.2, 82), termWhite);
+      termRoof.position.set(ax + 3, 15.8, az); termRoof.rotation.z = -0.06; grp.add(termRoof);
+      const termSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(34, 4.4),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture('হযরত শাহজালাল আন্তর্জাতিক বিমানবন্দর', 'HAZRAT SHAHJALAL INT. AIRPORT (DAC)', '#0f172a', '#fde047') })
+      );
+      termSign.rotation.y = Math.PI / 2; termSign.position.set(ax + 22.4, 12.2, az); grp.add(termSign);
+
+      const towerStem = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.5, 34, 12), termWhite);
+      towerStem.position.set(ax - 8, 17, az - 52); grp.add(towerStem);
+      const towerCab = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 4.2, 6, 12), termGlass);
+      towerCab.position.set(ax - 8, 36, az - 52); grp.add(towerCab);
+      const runway = new THREE.Mesh(new THREE.PlaneGeometry(32, 340), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 }));
+      runway.rotation.x = -Math.PI / 2; runway.position.set(ax - 55, 0.05, az - 20); grp.add(runway);
+      scene.add(grp);
+
+      function makeAirliner() {
+        const p = new THREE.Group();
+        const fuselageMat = new THREE.MeshStandardMaterial({ map: createBimanTexture(), roughness: 0.35, metalness: 0.25 });
+        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35, metalness: 0.25 });
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(1.75, 1.75, 22, 14), fuselageMat);
+        body.rotation.x = Math.PI / 2; p.add(body);
+        const nose = new THREE.Mesh(new THREE.SphereGeometry(1.75, 12, 10), whiteMat);
+        nose.scale.set(1, 1, 2.0); nose.position.z = -11; p.add(nose);
+        const wingL = new THREE.Mesh(new THREE.BoxGeometry(13, 0.35, 4.2), whiteMat);
+        wingL.position.set(-7.5, -0.3, 0.5); wingL.rotation.y = 0.28; p.add(wingL);
+        const wingR = new THREE.Mesh(new THREE.BoxGeometry(13, 0.35, 4.2), whiteMat);
+        wingR.position.set(7.5, -0.3, 0.5); wingR.rotation.y = -0.28; p.add(wingR);
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.2, 4.2), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+        fin.position.set(0, 3.2, 12.2); fin.rotation.x = -0.28; p.add(fin);
+        return p;
+      }
+      for (let i = 0; i < 2; i++) {
+        const mesh = makeAirliner(); scene.add(mesh);
+        airportPlanes.push({ mesh, phase: i * 0.5, baseZ: az - 20 });
+      }
+    }
+
+    function buildCoreDhakaLandmarks() {
+      // 1. Shapla Chattar Roundabout (z = 420)
+      const shaplaGrp = new THREE.Group();
+      const island = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 9.8, 0.9, 28), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.88 }));
+      island.position.set(0, 0.45, 420); shaplaGrp.add(island);
+      const pool = new THREE.Mesh(new THREE.CylinderGeometry(7.6, 7.6, 0.95, 24), waterMat);
+      pool.position.set(0, 0.5, 420); shaplaGrp.add(pool);
+      const petalMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const pet = new THREE.Mesh(new THREE.ConeGeometry(1.1, 4.4, 5), petalMat);
+        pet.position.set(Math.cos(a) * 2.2, 2.7, 420 + Math.sin(a) * 2.2);
+        pet.rotation.z = -Math.cos(a) * 0.45; pet.rotation.x = Math.sin(a) * 0.45;
+        shaplaGrp.add(pet);
+      }
+      scene.add(shaplaGrp);
+
+      // 2. Notre Dame School & College (fixed road!) + Bangabandhu Stadium West of Shapla
+      buildSchoolCampus(145, 420, 'নটর ডেম স্কুল ও কলেজ', 'মতিঝিল • ঢাকা', '#e2e8f0');
+      buildStadium(-168, 420, 'বঙ্গবন্ধু জাতীয় স্টেডিয়াম', 'মতিঝিল • ঢাকা');
+
+      // 3. New Market + Shahbagh + Book Cultural Center (বাংলা একাডেমি ও বই সাংস্কৃতিক কেন্দ্র)
+      const nmGrp = new THREE.Group();
+      const nmRoad = new THREE.Mesh(new THREE.PlaneGeometry(180, 15.5), new THREE.MeshStandardMaterial({ map: createSideRoadTexture(8), roughness: 0.88 }));
+      nmRoad.rotation.x = -Math.PI / 2; nmRoad.position.set(-90, 0.03, 260); nmGrp.add(nmRoad);
+      const nmArch = new THREE.Mesh(new THREE.BoxGeometry(24, 9.5, 3.2), new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.85 }));
+      nmArch.position.set(-148, 4.75, 240); nmGrp.add(nmArch);
+      const nmSign = new THREE.Mesh(new THREE.PlaneGeometry(20, 3.6), new THREE.MeshBasicMaterial({ map: createBannerTexture('ঢাকা নিউ মার্কেট', 'NEW MARKET • গেট নং ১', '#7f1d1d', '#fde047') }));
+      nmSign.position.set(-148, 7.0, 241.7); nmGrp.add(nmSign);
+      const nmMall = new THREE.Mesh(new THREE.BoxGeometry(44, 11, 24), new THREE.MeshStandardMaterial({ map: createBuildingFacadeTexture('#fecaca', 3, 9, 0), roughness: 0.8 }));
+      nmMall.position.set(-148, 5.5, 224); nmGrp.add(nmMall);
+      scene.add(nmGrp);
+
+      // Cultural & Book Center (East of Shahbagh, x = 58, z = 240)
+      const bookGrp = new THREE.Group();
+      const bookBld = new THREE.Mesh(new THREE.BoxGeometry(26, 10, 18), new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.78 }));
+      bookBld.position.set(58, 5, 232); bookGrp.add(bookBld);
+      const bookSign = new THREE.Mesh(new THREE.PlaneGeometry(18, 3.2), new THREE.MeshBasicMaterial({ map: createBannerTexture('বই ও সাংস্কৃতিক কেন্দ্র', 'বাংলা একাডেমি • একুশে বইমেলা', '#7c2d12', '#fde047') }));
+      bookSign.position.set(58, 8.2, 241.2); bookGrp.add(bookSign);
+      scene.add(bookGrp);
+
+      // 4. Mirpur Cricket Stadium (West of Mohakhali, x = -168, z = -180) + Paved Road
+      const mirpurRoad = new THREE.Mesh(new THREE.PlaneGeometry(180, 15.5), new THREE.MeshStandardMaterial({ map: createSideRoadTexture(8), roughness: 0.88 }));
+      mirpurRoad.rotation.x = -Math.PI / 2; mirpurRoad.position.set(-90, 0.03, -180); scene.add(mirpurRoad);
+      buildStadium(-168, -180, 'মিরপুর জাতীয় ক্রিকেট স্টেডিয়াম', 'শের-ই-বাংলা • মিরপুর, ঢাকা');
+
+      // 5. Transparent Footover Bridges with Walking Pedestrians & Billboards
+      buildFootoverBridgeWithWalkers(110, 'ফার্মগেট ফুটওভার ব্রিজ', 'ফার্মগেট • ঢাকা মেগা শপিং', 'GUCCI • TOP TEN • AARONG', '#0f172a');
+      buildFootoverBridgeWithWalkers(-380, 'বনানী ফুটওভার ব্রিজ', 'বনানী ফ্যাশন অ্যাভিনিউ', 'PRADA • LOUIS VUITTON • WALKER', '#1e3a8a');
+
+      // 6. Driveable Flyovers (Mohakhali & Kuril)
+      driveableFlyovers.forEach(buildDriveableFlyover);
+
+      // 7. Banani Bidyaniketan School & College (East of Banani, x = 148, z = -430)
+      buildSchoolCampus(148, -430, 'বনানী বিদ্যানিকেতন স্কুল ও কলেজ', 'বনানী • ঢাকা', '#fef3c7');
+
+      // 8. Dhaka Koborsthan (Graveyard) at x = 56, z = -315
+      const kobGrp = new THREE.Group();
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.85 });
+      const kobFloor = new THREE.Mesh(new THREE.PlaneGeometry(32, 32), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.95 }));
+      kobFloor.rotation.x = -Math.PI / 2; kobFloor.position.set(56, 0.06, -315); kobGrp.add(kobFloor);
+      const kobGate = new THREE.Mesh(new THREE.BoxGeometry(10, 5.5, 1.2), wallMat);
+      kobGate.position.set(40, 2.75, -315); kobGate.rotation.y = Math.PI / 2; kobGrp.add(kobGate);
+      const kobSign = new THREE.Mesh(new THREE.PlaneGeometry(9.5, 2.0), new THREE.MeshBasicMaterial({ map: createBannerTexture('বনানী কবরস্থান', 'ঢাকা উত্তর সিটি কর্পোরেশন', '#064e3b', '#f8fafc') }));
+      kobSign.rotation.y = -Math.PI / 2; kobSign.position.set(39.3, 4.2, -315); kobGrp.add(kobSign);
+      for (let gx = 46; gx <= 66; gx += 4.5) {
+        for (let gz = -326; gz <= -304; gz += 5.5) {
+          const grave = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.45, 1.1), new THREE.MeshStandardMaterial({ color: 0x94a3b8 }));
+          grave.position.set(gx, 0.25, gz); kobGrp.add(grave);
+        }
+      }
+      scene.add(kobGrp);
+
+      // 9. Football Playgrounds with Animated Kids/Players Playing!
+      createFootballPlayground(-56, 175);
+      createFootballPlayground(58, -510);
+      createFootballPlayground(-56, -840);
+
+      // 10. Petrol Pumps / CNG Stations
+      petrolPumps.forEach(buildPetrolPump);
+
+      // 11. Airport + Planes
+      buildAirportAndPlanes();
+
+      // 12. Airport Railway Station + Animated Linesman + BR Train (z = -1030)
+      const rz = railCrossing.z;
+      const trackBed = new THREE.Mesh(new THREE.BoxGeometry(360, 0.12, 8.2), new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.96 }));
+      trackBed.position.set(0, 0.06, rz); scene.add(trackBed);
+      const railMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.85, roughness: 0.25 });
+      [-1.3, 1.3].forEach(off => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(360, 0.18, 0.16), railMat);
+        rail.position.set(0, 0.18, rz + off); scene.add(rail);
+      });
+      const stPlat = new THREE.Mesh(new THREE.BoxGeometry(58, 1.25, 11), new THREE.MeshStandardMaterial({ color: 0xcbd5e1 }));
+      stPlat.position.set(58, 0.62, rz - 9.2); scene.add(stPlat);
+      const stRoof = new THREE.Mesh(new THREE.BoxGeometry(54, 0.55, 9.5), new THREE.MeshStandardMaterial({ color: 0x991b1b }));
+      stRoof.position.set(58, 6.2, rz - 9.2); scene.add(stRoof);
+      const stSign = new THREE.Mesh(new THREE.PlaneGeometry(20, 3.2), new THREE.MeshBasicMaterial({ map: createBannerTexture('বিমানবন্দর রেলস্টেশন', 'বাংলাদেশ রেলওয়ে • ঢাকা', '#7f1d1d', '#fde047') }));
+      stSign.position.set(52, 4.6, rz - 4.0); scene.add(stSign);
+
+      // Linesman Cabin & Animated Linesman
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.2, 3.4), new THREE.MeshStandardMaterial({ color: 0xfef08a }));
+      cabin.position.set(-19.5, 1.6, rz + 7.5); scene.add(cabin);
+      const linesman = createHumanMesh(0xfacc15, 0x1e3a8a, false, false);
+      const vest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.42, 0.30), new THREE.MeshStandardMaterial({ color: 0xf97316 }));
+      vest.position.y = 1.15; linesman.add(vest);
+      const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 6), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      flagPole.position.set(0, -0.45, 0.25); flagPole.rotation.x = Math.PI / 3;
+      const flagClothMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, side: THREE.DoubleSide });
+      const flagCloth = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.38), flagClothMat);
+      flagCloth.position.set(0, -0.35, 0.58);
+      linesman.userData.rightArm.add(flagPole); linesman.userData.rightArm.add(flagCloth);
+      linesman.position.set(-16.2, 0.2, rz + 6.5); linesman.rotation.y = Math.PI / 2; scene.add(linesman);
+      railCrossing.linesman = linesman; railCrossing.linesmanFlag = flagClothMat;
+
+      function makeRailBarrier(zPos) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.28, 3.0, 8), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+        post.position.set(-16.5, 1.5, zPos); scene.add(post);
+        const pivot = new THREE.Group();
+        pivot.position.set(-16.5, 1.28, zPos);
+        for (let s = 0; s < 11; s++) {
+          const seg = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.24, 0.2), new THREE.MeshStandardMaterial({ color: s % 2 === 0 ? 0xef4444 : 0xffffff }));
+          seg.position.set(1.5 + s * 3.0, 0, 0); pivot.add(seg);
+        }
+        pivot.rotation.z = Math.PI / 2.2; scene.add(pivot); railCrossing.barriers.push(pivot);
+        const light = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 10), new THREE.MeshBasicMaterial({ color: 0x450a0a }));
+        light.position.set(-16.5, 3.15, zPos); scene.add(light); railCrossing.lights.push(light);
+      }
+      makeRailBarrier(rz + 6.5); makeRailBarrier(rz - 6.5);
+
+      railCrossing.trainGroup = buildBangladeshTrain();
+      railCrossing.trainGroup.position.set(-220, 0, rz);
+      railCrossing.trainGroup.visible = false;
+      scene.add(railCrossing.trainGroup);
+
+      // 13. Speed Bumps
+      const bumpCoords = [
+        { x: 0, z: 310, w: 30, rotY: 0 }, { x: 0, z: 140, w: 30, rotY: 0 },
+        { x: 0, z: -290, w: 30, rotY: 0 }, { x: 0, z: -500, w: 30, rotY: 0 },
+        { x: 0, z: -810, w: 30, rotY: 0 }, { x: 0, z: -960, w: 30, rotY: 0 },
+        { x: 90, z: 420, w: 14, rotY: Math.PI / 2 }, { x: 92, z: -430, w: 14, rotY: Math.PI / 2 }
+      ];
+      const bumpMat = new THREE.MeshStandardMaterial({ map: createSpeedBumpTexture(), roughness: 0.7 });
+      bumpCoords.forEach(b => {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.42, b.w, 10), bumpMat);
+        mesh.rotation.z = Math.PI / 2; mesh.rotation.y = b.rotY; mesh.scale.set(1, 1, 1.5);
+        mesh.position.set(b.x, 0.08, b.z); scene.add(mesh); speedBumps.push(b);
+      });
+    }
+
+    // ==================== INFINITE DENSE DHAKA CHUNKS (ZERO EMPTY SPACE!) ====================
+    const TILE_SIZE = 220;
+    const activeChunks = new Map();
+    const standVisuals = new Map();
+
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x263529, roughness: 0.96 });
+    const pathMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.92 });
+    const medianMat = new THREE.MeshStandardMaterial({ map: createCurbTexture(6), roughness: 0.82 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.55, roughness: 0.4 });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+    const cableMat = new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: 0.75 });
+
+    function hash2D(gx, gz) {
+      let n = Math.sin(gx * 127.1 + gz * 311.7) * 43758.5453;
+      return n - Math.floor(n);
+    }
+
+    function isNearLandmarkFootprint(x, z) {
+      if (Math.abs(z - railCrossing.z) < 28) return true;
+      if (x > 85 && x < 195 && Math.abs(z - 420) < 44) return true; // Notre Dame
+      if (x > 85 && x < 195 && Math.abs(z - -430) < 44) return true; // Bidyaniketan
+      if (x < -105 && x > -215 && Math.abs(z - 240) < 44) return true; // New Market
+      if (x < -115 && x > -225 && (Math.abs(z - -180) < 55 || Math.abs(z - 420) < 55)) return true; // Stadiums
+      if (x < -55 && x > -195 && Math.abs(z - -1085) < 115) return true; // Airport
+      if (x > 22 && x < 95 && Math.abs(z - railCrossing.z) < 30) return true; // Rail station
+      if (x > 30 && x < 82 && Math.abs(z - 235) < 30) return true; // Book center
+      if (x > 32 && x < 82 && Math.abs(z - -315) < 32) return true; // Graveyard
+      for (const ff of footballFields) { if (Math.hypot(x - ff.cx, z - ff.cz) < 32) return true; }
+      for (const p of petrolPumps) { if (Math.hypot(x - p.x, z - p.z) < 22) return true; }
+      for (const sz of sideRoadZs) { if (Math.abs(z - sz) < 17) return true; }
+      return false;
+    }
+
+    function createStopVisual(stop) {
+      if (standVisuals.has(stop.id)) return;
+      const g = new THREE.Group();
+      const pad = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.5, 11.5),
+        new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.25 })
+      );
+      pad.rotation.x = -Math.PI / 2;
+      if (stop.sideRoad) pad.rotation.z = Math.PI / 2;
+      pad.position.set(stop.x, 0.06, stop.z); g.add(pad);
+
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 4.2, 8), poleMat);
+      post.position.set(stop.sideRoad ? stop.x : stop.x - 5.2, 2.1, stop.sideRoad ? stop.z - 5.2 : stop.z); g.add(post);
+
+      const board = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.8, 1.55),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(stop.name, 'অটো স্ট্যান্ড • থেমে তুলুন', '#0f172a', '#fde047') })
+      );
+      board.position.set(stop.sideRoad ? stop.x : stop.x - 5.2, 4.3, stop.sideRoad ? stop.z - 5.2 : stop.z);
+      if (!stop.sideRoad) board.rotation.y = Math.PI / 4; g.add(board);
+
+      const waitingList = [];
+      const count = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < count; i++) {
+        const sc = SHIRT_COLORS[(Math.floor(Math.abs(stop.z)) + i * 3) % SHIRT_COLORS.length];
+        const pc = PANTS_COLORS[(Math.floor(Math.abs(stop.x)) + i) % PANTS_COLORS.length];
+        const hm = createHumanMesh(sc, pc, false);
+        hm.position.set(stop.sideRoad ? stop.x - 2.6 + i * 1.4 : stop.x - 4.3, 0.26, stop.sideRoad ? stop.z - 3.6 : stop.z - 2.8 + i * 1.5);
+        hm.rotation.y = stop.sideRoad ? 0 : Math.PI / 2;
+        g.add(hm);
+        waitingList.push({ mesh: hm, shirtColor: sc, pantsColor: pc });
+      }
+      scene.add(g);
+      standVisuals.set(stop.id, { group: g, waitingList, pad });
+    }
+
+    function ensureProceduralStop(gx, gz) {
+      if (gx === 0 && gz >= -6 && gz <= 2) return;
+      const id = `proc_${gx}_${gz}`;
+      if (WORLD_STOPS.some(s => s.id === id)) return;
+      const cx = gx * TILE_SIZE, cz = gz * TILE_SIZE;
+      const stop = {
+        id, name: EXTRA_DHAKA_AREAS[Math.abs(gx * 7 + gz * 13) % EXTRA_DHAKA_AREAS.length],
+        x: cx - 10.5, z: cz - 12, fare: 30 + (Math.abs(gx) + Math.abs(gz)) * 5, sideRoad: false
+      };
+      WORLD_STOPS.push(stop);
+      createStopVisual(stop);
+    }
+
+    function buildCityChunk(gx, gz) {
+      const grp = new THREE.Group();
+      const cx = gx * TILE_SIZE, cz = gz * TILE_SIZE;
+
+      const gnd = new THREE.Mesh(new THREE.PlaneGeometry(TILE_SIZE + 2, TILE_SIZE + 2), groundMat);
+      gnd.rotation.x = -Math.PI / 2; gnd.position.set(cx, -0.05, cz); gnd.receiveShadow = true; grp.add(gnd);
+
+      const roadW = gx === 0 ? 31 : 22;
+      const halfR = roadW / 2;
+      const nsRoad = new THREE.Mesh(new THREE.PlaneGeometry(roadW, TILE_SIZE), new THREE.MeshStandardMaterial({ map: createRoadTexture(10), roughness: 0.88 }));
+      nsRoad.rotation.x = -Math.PI / 2; nsRoad.position.set(cx, 0.01, cz); nsRoad.receiveShadow = true; grp.add(nsRoad);
+
+      const ewRoad = new THREE.Mesh(new THREE.PlaneGeometry(TILE_SIZE, 15.5), new THREE.MeshStandardMaterial({ map: createSideRoadTexture(9), roughness: 0.88 }));
+      ewRoad.rotation.x = -Math.PI / 2; ewRoad.position.set(cx, 0.02, cz); ewRoad.receiveShadow = true; grp.add(ewRoad);
+
+      if (gx === 0) {
+        sideRoadZs.forEach(sz => {
+          if (sz >= cz - TILE_SIZE / 2 && sz <= cz + TILE_SIZE / 2) {
+            const sr = new THREE.Mesh(new THREE.PlaneGeometry(TILE_SIZE, 15.5), new THREE.MeshStandardMaterial({ map: createSideRoadTexture(9), roughness: 0.88 }));
+            sr.rotation.x = -Math.PI / 2; sr.position.set(cx, 0.025, sz); grp.add(sr);
+          }
+        });
+      }
+
+      [-1, 1].forEach(side => {
+        const fp = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.24, TILE_SIZE), pathMat);
+        fp.position.set(cx + side * (halfR + 2.6), 0.12, cz); fp.receiveShadow = true; grp.add(fp);
+      });
+
+      if (gx === 0) {
+        for (let lz = -TILE_SIZE / 2 + 12; lz < TILE_SIZE / 2; lz += 22) {
+          const wz = cz + lz;
+          const underFly = driveableFlyovers.some(f => wz <= f.zSouthBase + 8 && wz >= f.zNorthBase - 8);
+          const nearGap = uturnGaps.some(g => Math.abs(wz - g) < 16);
+          const nearCross = Math.abs(lz) < 15 || sideRoadZs.some(s => Math.abs(wz - s) < 16);
+          const nearRail = Math.abs(wz - railCrossing.z) < 18;
+          if (underFly || nearGap || nearCross || nearRail) continue;
+          const med = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.42, 18), medianMat);
+          med.position.set(0, 0.21, wz); grp.add(med);
+        }
+      }
+
+      // Utility Poles with Minimal Overhead Dish/Wi-Fi Cables + Roadside Billboards + Trees!
+      const polePositionsL = [], polePositionsR = [];
+      for (let lz = -TILE_SIZE / 2 + 24; lz < TILE_SIZE / 2; lz += 44) {
+        if (Math.abs(lz) < 18) continue;
+        const wz = cz + lz;
+        if (Math.abs(wz - railCrossing.z) < 18) continue;
+        [-1, 1].forEach(side => {
+          const px = cx + side * (halfR + 3.8);
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.15, 8.2, 6), poleMat);
+          pole.position.set(px, 4.1, wz); grp.add(pole);
+          const crossArm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.12), poleMat);
+          crossArm.position.set(px, 7.6, wz); grp.add(crossArm);
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.26, 8, 8), bulbMat);
+          bulb.position.set(px - side * 1.4, 7.9, wz); grp.add(bulb);
+          if (side < 0) polePositionsL.push(new THREE.Vector3(px, 7.5, wz));
+          else polePositionsR.push(new THREE.Vector3(px, 7.5, wz));
+        });
+        const treeSide = (Math.floor(lz) % 2 === 0) ? 1 : -1;
+        const tree = createRealisticTree(0.95 + hash2D(gx + treeSide, Math.floor(wz)) * 0.4);
+        tree.position.set(cx + treeSide * (halfR + 4.4), 0.24, wz + 14); grp.add(tree);
+      }
+
+      // Minimal Dish / Wi-Fi Cables connecting consecutive utility poles
+      [polePositionsL, polePositionsR].forEach(list => {
+        for (let i = 0; i < list.length - 1; i++) {
+          const p1 = list[i], p2 = list[i + 1];
+          const mid1 = p1.clone().lerp(p2, 0.5); mid1.y -= 0.7;
+          const mid2 = p1.clone().lerp(p2, 0.5); mid2.y -= 1.2;
+          grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p1, mid1, p2]), cableMat));
+          grp.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([p1.clone().add(new THREE.Vector3(0, -0.35, 0)), mid2, p2.clone().add(new THREE.Vector3(0, -0.35, 0))]), cableMat));
+        }
+      });
+
+      // Roadside Billboard on every chunk
+      const bbBrand = BRAND_SHOPS[Math.abs(gx * 5 + gz * 9) % BRAND_SHOPS.length];
+      const bbPole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.3, 10, 8), poleMat);
+      bbPole.position.set(cx - (halfR + 5.5), 5, cz + 28); grp.add(bbPole);
+      const bbBoard = new THREE.Mesh(
+        new THREE.PlaneGeometry(10.5, 3.4),
+        new THREE.MeshBasicMaterial({ map: createBannerTexture(bbBrand.name, bbBrand.sub, bbBrand.bg, bbBrand.fg, bbBrand.accent) })
+      );
+      bbBoard.rotation.y = Math.PI / 4;
+      bbBoard.position.set(cx - (halfR + 5.5), 10.5, cz + 28); grp.add(bbBoard);
+
+      // ZERO EMPTY SPACE: Dense Roadside Buildings + Mosques + Ponds + Villages filling all 4 quadrants!
+      const bPositions = [-84, -48, 48, 84];
+      bPositions.forEach((lz, bi) => {
+        const wz = cz + lz;
+        [-1, 1].forEach(side => {
+          const bx = cx + side * (halfR + 13.5);
+          if (isNearLandmarkFootprint(bx, wz)) return;
+          const seed = Math.floor(hash2D(gx * 17 + side * 3, gz * 29 + bi * 7) * 999);
+          // Place frequent Mosques!
+          if (seed % 7 === 0) {
+            const mosq = createMosqueMesh('বায়তুল আমান জামে মসজিদ');
+            mosq.position.set(bx + side * 4, 0, wz);
+            grp.add(mosq);
+          } else {
+            const bw = 13 + (seed % 6);
+            const bd = 16 + ((seed >> 2) % 9);
+            const bh = 10 + ((seed >> 1) % 26); // tall Gulshan/Uttara + medium + small variety!
+            const bld = createBrandBuilding(bw, bh, bd, seed, -side);
+            bld.position.set(bx, 0, wz);
+            grp.add(bld);
+          }
+        });
+      });
+
+      // Fill inner quadrant blocks (so there is NEVER empty green void behind roadside buildings!)
+      [[-62, -62], [62, -62], [-62, 62], [62, 62]].forEach((q, qi) => {
+        const qx = cx + q[0], qz = cz + q[1];
+        if (isNearLandmarkFootprint(qx, qz)) return;
+        const seed = Math.floor(hash2D(gx * 41 + qi * 13, gz * 53 + qi * 7) * 999);
+        const isOuterVillage = (Math.abs(gx) >= 2 || gz <= -7) && (seed % 3 === 0);
+        if (isOuterVillage) {
+          const vil = createVillageCluster();
+          vil.position.set(qx, 0, qz); grp.add(vil);
+        } else if (seed % 5 === 0) {
+          const pond = createPondMesh(34, 28);
+          pond.position.set(qx, 0, qz); grp.add(pond);
+        } else if (seed % 5 === 1) {
+          const mosq = createMosqueMesh('কেন্দ্রীয় জামে মসজিদ');
+          mosq.position.set(qx, 0, qz); grp.add(mosq);
+        } else {
+          // Cluster of 2 varied colorful high-rise / residential buildings
+          const b1 = createBrandBuilding(16, 14 + (seed % 22), 18, seed + 1, 1);
+          b1.position.set(qx - 10, 0, qz - 8); grp.add(b1);
+          const b2 = createBrandBuilding(15, 10 + ((seed >> 2) % 18), 16, seed + 2, -1);
+          b2.position.set(qx + 10, 0, qz + 10); grp.add(b2);
+        }
+      });
+
+      ensureProceduralStop(gx, gz);
+      scene.add(grp);
+      return grp;
+    }
+
+    function updateInfiniteChunks(px, pz) {
+      const curGx = Math.round(px / TILE_SIZE);
+      const curGz = Math.round(pz / TILE_SIZE);
+      const needed = new Set();
+      for (let dx = -2; dx <= 2; dx++) {
+        for (let dz = -2; dz <= 2; dz++) {
+          const gx = curGx + dx, gz = curGz + dz;
+          const key = `${gx},${gz}`;
+          needed.add(key);
+          if (!activeChunks.has(key)) activeChunks.set(key, buildCityChunk(gx, gz));
+        }
+      }
+      for (const [key, grp] of activeChunks.entries()) {
+        if (!needed.has(key)) { scene.remove(grp); activeChunks.delete(key); }
+      }
+    }
+
+    buildCoreDhakaLandmarks();
+    CORE_STOPS.forEach(s => createStopVisual(s));
+    updateInfiniteChunks(-8.5, 400);
+
+    // ==================== 6-SEATER EASYBIKE (PLAYER) ====================
+    const playerAuto = new THREE.Group();
+    const seatedPassengerMeshes = [];
+    const seatLocalPositions = [
+      { x: -0.50, y: 0.60, z: 0.16, rotY: 0 }, { x: 0.00, y: 0.60, z: 0.16, rotY: 0 }, { x: 0.50, y: 0.60, z: 0.16, rotY: 0 },
+      { x: -0.50, y: 0.60, z: 1.38, rotY: Math.PI }, { x: 0.00, y: 0.60, z: 1.38, rotY: Math.PI }, { x: 0.50, y: 0.60, z: 1.38, rotY: Math.PI }
+    ];
+
+    function buildEasybikeModel(canopyHex = 0x16a34a, isPlayer = false) {
+      const grp = new THREE.Group();
+      const bodyGreen = new THREE.MeshStandardMaterial({ color: canopyHex, roughness: 0.42, metalness: 0.25 });
+      const darkMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6, metalness: 0.5 });
+      const seatRed = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.78 });
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+      const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.30, roughness: 0.08 });
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.24, 3.65), darkMetal);
+      chassis.position.set(0, 0.44, 0.12); chassis.castShadow = true; grp.add(chassis);
+      const frontCowl = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.86, 0.88), bodyGreen);
+      frontCowl.position.set(0, 0.88, -1.26); grp.add(frontCowl);
+      const wind = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.72, 0.06), glassMat);
+      wind.position.set(0, 1.56, -1.48); wind.rotation.x = 0.22; grp.add(wind);
+      const hl = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      hl.rotation.x = Math.PI / 2; hl.position.set(0, 0.96, -1.72); grp.add(hl);
+
+      [-0.82, 0.82].forEach(sx => {
+        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.56, 2.38), bodyGreen);
+        sideWall.position.set(sx, 0.78, 0.62); grp.add(sideWall);
+      });
+      const backPanel = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.92, 0.1), bodyGreen);
+      backPanel.position.set(0, 0.96, 1.84); grp.add(backPanel);
+      if (isPlayer) {
+        const backArt = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.76), new THREE.MeshBasicMaterial({ map: createAutoBackArtTexture() }));
+        backArt.position.set(0, 0.98, 1.91); grp.add(backArt);
+      }
+      const bench1 = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.16, 0.52), seatRed); bench1.position.set(0, 0.66, 0.16); grp.add(bench1);
+      const bench2 = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.16, 0.52), seatRed); bench2.position.set(0, 0.66, 1.40); grp.add(bench2);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.1, 3.45), bodyGreen); roof.position.set(0, 2.12, 0.14); roof.castShadow = true; grp.add(roof);
+
+      [[-0.82, -1.3], [0.82, -1.3], [-0.82, 0.2], [0.82, 0.2], [-0.82, 1.8], [0.82, 1.8]].forEach(p => {
+        const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.24, 6), chromeMat);
+        pil.position.set(p[0], 1.5, p[1]); grp.add(pil);
+      });
+      const driver = createHumanMesh(isPlayer ? 0x0ea5e9 : 0xf59e0b, 0x1e293b, true);
+      driver.position.set(0, 0.52, -0.68); driver.rotation.y = Math.PI; grp.add(driver);
+
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+      const wheels = [];
+      [[0, 0.34, -1.36], [-0.84, 0.34, 1.22], [0.84, 0.34, 1.22]].forEach(w => {
+        const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 14), wheelMat);
+        wh.rotation.z = Math.PI / 2; wh.position.set(w[0], w[1], w[2]); grp.add(wh); wheels.push(wh);
+      });
+      grp.userData.wheels = wheels;
+      const seats = [];
+      seatLocalPositions.forEach((sp, idx) => {
+        const pax = createHumanMesh(SHIRT_COLORS[idx % SHIRT_COLORS.length], PANTS_COLORS[idx % PANTS_COLORS.length], true);
+        pax.position.set(sp.x, sp.y, sp.z); pax.rotation.y = sp.rotY; pax.visible = false; grp.add(pax); seats.push(pax);
+      });
+      grp.userData.seats = seats;
+      return grp;
+    }
+
+    const playerModel = buildEasybikeModel(0x16a34a, true);
+    playerAuto.add(playerModel);
+    playerModel.userData.seats.forEach(s => seatedPassengerMeshes.push(s));
+    playerAuto.userData.wheels = playerModel.userData.wheels;
+    scene.add(playerAuto);
+
+    const arrowGroup = new THREE.Group();
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const arrowShaft = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 1.15), arrowMat); arrowShaft.position.z = 0.25; arrowGroup.add(arrowShaft);
+    const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.95, 4), arrowMat); arrowHead.rotation.x = -Math.PI / 2; arrowHead.position.z = -0.65; arrowGroup.add(arrowHead);
+    arrowGroup.position.set(0, 3.6, 0); arrowGroup.visible = false; playerAuto.add(arrowGroup);
+
+    // ==================== SCULPTED NON-BOXY TRANSPARENT-WINDOW VEHICLES & REALISTIC BIKES ====================
+    const carGlassMat = new THREE.MeshPhysicalMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.26, roughness: 0.06, metalness: 0.12 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+
+    function addWheelPair(parent, zPos, halfTrack, radius = 0.34, width = 0.22) {
+      [-halfTrack, halfTrack].forEach(x => {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 14), tireMat);
+        w.rotation.z = Math.PI / 2; w.position.set(x, radius, zPos); parent.add(w);
+        const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width + 0.02, 8), rimMat);
+        rim.rotation.z = Math.PI / 2; rim.position.set(x, radius, zPos); parent.add(rim);
+      });
+    }
+
+    function addCarLights(parent, halfW, frontZ, rearZ, y = 0.62) {
+      const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      const tlMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+      [-halfW, halfW].forEach(x => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.15, 0.08), hlMat); hl.position.set(x, y, frontZ); parent.add(hl);
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.15, 0.08), tlMat); tl.position.set(x, y, rearZ); parent.add(tl);
+      });
+    }
+
+    function buildSculptedCar(colorHex, spec) {
+      const g = new THREE.Group();
+      const paint = new THREE.MeshStandardMaterial({ color: colorHex, roughness: spec.rough || 0.20, metalness: spec.metal || 0.6 });
+      const trim = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+
+      // Lower chassis + sculpted front nose & rear deck (tapered, non-boxy!)
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(spec.w, spec.hLower * 0.72, spec.l * 0.88), paint);
+      chassis.position.y = spec.hLower * 0.36 + 0.26; chassis.castShadow = true; g.add(chassis);
+
+      // Sloped aerodynamic front hood
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.92, spec.hLower * 0.42, spec.l * 0.36), paint);
+      hood.position.set(0, spec.hLower * 0.72 + 0.22, -spec.l * 0.30); hood.rotation.x = 0.16; g.add(hood);
+
+      // Tapered trunk / rear deck
+      const trunk = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.92, spec.hLower * 0.42, spec.l * 0.28), paint);
+      trunk.position.set(0, spec.hLower * 0.74 + 0.22, spec.l * 0.34); trunk.rotation.x = -0.10; g.add(trunk);
+
+      // Front bumper & grille
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.98, 0.22, 0.22), trim);
+      bumper.position.set(0, 0.34, -spec.l / 2 + 0.08); g.add(bumper);
+      const grille = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.50, 0.24, 0.12), new THREE.MeshStandardMaterial({ color: spec.chromeGrille ? 0xe2e8f0 : 0x111827, metalness: 0.8 }));
+      grille.position.set(0, 0.56, -spec.l / 2 + 0.04); g.add(grille);
+
+      // Sloped Transparent Glass Cabin + Slim A/B/C Pillars + Visible 3D Driver!
+      const cabW = spec.w * 0.82;
+      const cabL = spec.l * 0.42;
+      const baseCabY = spec.hLower + 0.24;
+
+      // Angled front windshield
+      const fWind = new THREE.Mesh(new THREE.PlaneGeometry(cabW, spec.hCab * 1.18), carGlassMat);
+      fWind.material.side = THREE.DoubleSide;
+      fWind.position.set(0, baseCabY + spec.hCab * 0.46, -cabL * 0.48);
+      fWind.rotation.x = -0.52; g.add(fWind);
+
+      // Angled rear glass
+      const rWind = new THREE.Mesh(new THREE.PlaneGeometry(cabW, spec.hCab * 1.15), carGlassMat);
+      rWind.position.set(0, baseCabY + spec.hCab * 0.46, cabL * 0.52);
+      rWind.rotation.x = 0.55; g.add(rWind);
+
+      // Side transparent windows
+      [-cabW / 2, cabW / 2].forEach(sx => {
+        const sWin = new THREE.Mesh(new THREE.PlaneGeometry(cabL * 0.92, spec.hCab * 0.88), carGlassMat);
+        sWin.rotation.y = Math.PI / 2; sWin.position.set(sx, baseCabY + spec.hCab * 0.44, 0.04); g.add(sWin);
+      });
+
+      // Sleek tapered roof panel
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(cabW * 0.94, 0.09, cabL * 0.72), paint);
+      roof.position.set(0, baseCabY + spec.hCab * 0.90, 0.08); g.add(roof);
+
+      // Visible 3D Driver inside transparent cabin!
+      const drv = createHumanMesh(SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)], 0x1e293b, true);
+      drv.position.set(0.30, spec.hLower - 0.16, 0.04); drv.rotation.y = Math.PI; g.add(drv);
+
+      if (spec.spoiler) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(spec.w * 0.95, 0.07, 0.38), trim);
+        wing.position.set(0, spec.hLower + 0.54, spec.l / 2 - 0.24); g.add(wing);
+        [-spec.w * 0.34, spec.w * 0.34].forEach(sx => {
+          const strut = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.30, 0.15), trim);
+          strut.position.set(sx, spec.hLower + 0.38, spec.l / 2 - 0.24); g.add(strut);
+        });
+      }
+
+      addCarLights(g, spec.w * 0.34, -spec.l / 2 + 0.02, spec.l / 2 - 0.02, 0.58);
+      addWheelPair(g, -spec.l * 0.30, spec.w / 2 + 0.01, 0.35, 0.24);
+      addWheelPair(g, spec.l * 0.30, spec.w / 2 + 0.01, 0.35, 0.24);
+      return g;
+    }
+
+    // Realistic Sculpted Yamaha Sports Bike (Fuel tank, forks, handlebars, headlight cowl, exhaust!)
+    function buildRealisticYamahaBike() {
+      const g = new THREE.Group();
+      const blueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.22, metalness: 0.6 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.5, metalness: 0.4 });
+      const chrome = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 });
+
+      // Wheels
+      [-0.74, 0.74].forEach(z => {
+        const tire = new THREE.Mesh(new THREE.TorusGeometry(0.30, 0.08, 8, 16), tireMat);
+        tire.rotation.y = Math.PI / 2; tire.position.set(0, 0.34, z); g.add(tire);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.12, 8), rimMat);
+        hub.rotation.z = Math.PI / 2; hub.position.set(0, 0.34, z); g.add(hub);
+      });
+
+      // Front telescoping forks
+      [-0.1, 0.1].forEach(fx => {
+        const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.72, 6), chrome);
+        fork.position.set(fx, 0.62, -0.58); fork.rotation.x = 0.34; g.add(fork);
+      });
+
+      // Sculpted aerodynamic fuel tank & engine block
+      const engine = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 0.52), darkMat);
+      engine.position.set(0, 0.48, 0.02); g.add(engine);
+      const tank = new THREE.Mesh(new THREE.SphereGeometry(0.26, 10, 8), blueMat);
+      tank.scale.set(0.85, 0.72, 1.45); tank.position.set(0, 0.78, -0.16); g.add(tank);
+
+      // Front racing fairing + windscreen + glowing headlight
+      const cowl = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.55, 6), blueMat);
+      cowl.rotation.x = -Math.PI / 2; cowl.position.set(0, 0.82, -0.64); g.add(cowl);
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.1, 0.06), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      hl.position.set(0, 0.80, -0.88); g.add(hl);
+
+      // Handlebars & exhaust silencer
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.68, 6), darkMat);
+      bar.rotation.z = Math.PI / 2; bar.position.set(0, 0.96, -0.46); g.add(bar);
+      const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.65, 8), chrome);
+      exhaust.rotation.x = Math.PI / 2 - 0.18; exhaust.position.set(0.22, 0.44, 0.52); g.add(exhaust);
+
+      // Tail seat
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.14, 0.62), darkMat);
+      tail.position.set(0, 0.76, 0.45); tail.rotation.x = -0.14; g.add(tail);
+
+      // Leaning helmeted rider
+      const rider = createHumanMesh(0x0f172a, 0x1e293b, true, true);
+      rider.position.set(0, 0.62, 0.14); rider.rotation.y = Math.PI; rider.rotation.x = 0.28; g.add(rider);
+      return g;
+    }
+
+    function createTrafficVehicle(type) {
+      const g = new THREE.Group();
+      let halfW = 1.0, halfL = 2.2, isBig = false, isSmall = false, baseSpeed = 16;
+
+      if (type === 'bus') {
+        isBig = true; halfW = 1.38; halfL = 4.65; baseSpeed = 13.5;
+        const col = [0x0284c7, 0xdc2626, 0x16a34a, 0xd97706][Math.floor(Math.random() * 4)];
+        const paint = new THREE.MeshStandardMaterial({ color: col, roughness: 0.45 });
+        const lower = new THREE.Mesh(new THREE.BoxGeometry(2.68, 1.32, 9.2), paint);
+        lower.position.y = 1.12; lower.castShadow = true; g.add(lower);
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(2.60, 1.24, 8.7), carGlassMat);
+        glass.position.y = 2.40; g.add(glass);
+        for (let z = -4.3; z <= 4.35; z += 1.72) {
+          [-1.3, 1.3].forEach(x => {
+            const p = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.28, 0.16), paint);
+            p.position.set(x, 2.40, z); g.add(p);
+          });
+        }
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.28, 9.2), new THREE.MeshStandardMaterial({ color: 0xf1f5f9 }));
+        roof.position.y = 3.16; g.add(roof);
+        const drv = createHumanMesh(0xf8fafc, 0x1e293b, true);
+        drv.position.set(0.62, 1.38, -3.5); drv.rotation.y = Math.PI; g.add(drv);
+        for (let i = 0; i < 6; i++) {
+          const pax = createHumanMesh(SHIRT_COLORS[i % SHIRT_COLORS.length], 0x334155, true);
+          pax.position.set(i % 2 === 0 ? -0.7 : 0.7, 1.38, -1.8 + Math.floor(i / 2) * 2.2);
+          pax.rotation.y = Math.PI; g.add(pax);
+        }
+        addCarLights(g, 0.9, -4.62, 4.62, 0.95);
+        addWheelPair(g, -2.9, 1.34, 0.5, 0.3);
+        addWheelPair(g, 2.9, 1.34, 0.5, 0.3);
+      } else if (type === 'corolla') {
+        halfW = 0.98; halfL = 2.2; baseSpeed = 18;
+        g.add(buildSculptedCar([0xf8fafc, 0xcbd5e1, 0x94a3b8][Math.floor(Math.random() * 3)], { w: 1.88, l: 4.35, hLower: 0.62, hCab: 0.64, chromeGrille: true }));
+      } else if (type === 'premio') {
+        halfW = 0.98; halfL = 2.28; baseSpeed = 19;
+        g.add(buildSculptedCar([0xf1f5f9, 0x1e3a8a, 0x7f1d1d][Math.floor(Math.random() * 3)], { w: 1.9, l: 4.5, hLower: 0.64, hCab: 0.66, chromeGrille: true }));
+      } else if (type === 'bmw') {
+        halfW = 1.0; halfL = 2.3; baseSpeed = 22;
+        g.add(buildSculptedCar([0x1d4ed8, 0x0f172a, 0xe2e8f0][Math.floor(Math.random() * 3)], { w: 1.94, l: 4.55, hLower: 0.58, hCab: 0.60, metal: 0.72, chromeGrille: true }));
+      } else if (type === 'mercedes') {
+        halfW = 1.02; halfL = 2.35; baseSpeed = 21.5;
+        g.add(buildSculptedCar([0x94a3b8, 0x111827, 0xf8fafc][Math.floor(Math.random() * 3)], { w: 1.98, l: 4.65, hLower: 0.62, hCab: 0.62, metal: 0.75, chromeGrille: true }));
+      } else if (type === 'mazda') {
+        halfW = 0.98; halfL = 2.22; baseSpeed = 20.5;
+        g.add(buildSculptedCar([0xb91c1c, 0x475569, 0x0284c7][Math.floor(Math.random() * 3)], { w: 1.9, l: 4.4, hLower: 0.58, hCab: 0.58, metal: 0.65 }));
+      } else if (type === 'lamborghini') {
+        halfW = 1.08; halfL = 2.35; baseSpeed = 27;
+        g.add(buildSculptedCar([0xfacc15, 0x84cc16, 0xf97316][Math.floor(Math.random() * 3)], { w: 2.08, l: 4.6, hLower: 0.46, hCab: 0.46, metal: 0.7, rough: 0.14, spoiler: true }));
+      } else if (type === 'ferrari') {
+        halfW = 1.06; halfL = 2.32; baseSpeed = 27;
+        g.add(buildSculptedCar(0xdc2626, { w: 2.04, l: 4.55, hLower: 0.46, hCab: 0.46, metal: 0.68, rough: 0.14, spoiler: true }));
+      } else if (type === 'porsche') {
+        halfW = 1.04; halfL = 2.25; baseSpeed = 25.5;
+        g.add(buildSculptedCar([0x38bdf8, 0xe2e8f0, 0x10b981][Math.floor(Math.random() * 3)], { w: 2.0, l: 4.4, hLower: 0.50, hCab: 0.50, metal: 0.7, rough: 0.16, spoiler: true }));
+      } else if (type === 'cng') {
+        isSmall = true; halfW = 0.78; halfL = 1.48; baseSpeed = 14.5;
+        const cngMat = new THREE.MeshStandardMaterial({ color: 0x059669, roughness: 0.48 });
+        const base = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.74, 2.75), cngMat); base.position.y = 0.68; g.add(base);
+        const wind = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.72, 0.08), carGlassMat); wind.position.set(0, 1.38, -1.26); wind.rotation.x = 0.22; g.add(wind);
+        const top = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.14, 2.5), new THREE.MeshStandardMaterial({ color: 0x1e293b })); top.position.set(0, 1.82, 0.04); g.add(top);
+        const drv = createHumanMesh(0x38bdf8, 0x0f172a, true); drv.position.set(0, 0.45, -0.58); drv.rotation.y = Math.PI; g.add(drv);
+        addWheelPair(g, 0.9, 0.68, 0.28, 0.16);
+      } else if (type === 'rickshaw') {
+        isSmall = true; halfW = 0.72; halfL = 1.38; baseSpeed = 7.5;
+        const rickColor = [0xdc2626, 0x2563eb, 0xd97706, 0x7c3aed][Math.floor(Math.random() * 4)];
+        const frame = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.16, 1.7), new THREE.MeshStandardMaterial({ color: 0x1e293b })); frame.position.set(0, 0.55, 0.45); g.add(frame);
+        const hood = new THREE.Mesh(new THREE.BoxGeometry(1.26, 0.95, 1.1), new THREE.MeshStandardMaterial({ color: rickColor, roughness: 0.7 })); hood.position.set(0, 1.25, 0.75); g.add(hood);
+        const puller = createHumanMesh(0x38bdf8, 0x1e293b, true); puller.position.set(0, 0.52, -0.68); puller.rotation.y = Math.PI; g.add(puller);
+        const pax = createHumanMesh(SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)], 0x334155, true); pax.position.set(0, 0.62, 0.55); pax.rotation.y = Math.PI; g.add(pax);
+        addWheelPair(g, 0.65, 0.62, 0.36, 0.09);
+      } else if (type === 'yamaha') {
+        isSmall = true; halfW = 0.44; halfL = 1.05; baseSpeed = 23.5;
+        g.add(buildRealisticYamahaBike());
+      } else if (type === 'ev_scooter') {
+        isSmall = true; halfW = 0.42; halfL = 0.95; baseSpeed = 16.5;
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 1.25, 8), new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.3 }));
+        body.rotation.x = Math.PI / 2; body.position.set(0, 0.48, 0); g.add(body);
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.75, 6), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+        stem.position.set(0, 0.78, -0.52); stem.rotation.x = 0.18; g.add(stem);
+        const rider = createHumanMesh(0xf8fafc, 0x334155, true, true); rider.position.set(0, 0.55, 0.12); rider.rotation.y = Math.PI; g.add(rider);
+        [-0.62, 0.62].forEach(z => {
+          const w = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.06, 6, 12), tireMat);
+          w.rotation.y = Math.PI / 2; w.position.set(0, 0.26, z); g.add(w);
+        });
+      } else if (type === 'ai_auto') {
+        halfW = 0.92; halfL = 1.92; baseSpeed = 15.0;
+        const col = [0x0284c7, 0xd97706, 0x7c3aed, 0x059669, 0xe11d48][Math.floor(Math.random() * 5)];
+        const m = buildEasybikeModel(col, false); g.add(m); g.userData.aiSeats = m.userData.seats;
+      } else {
+        isSmall = true; halfW = 0.36; halfL = 0.92; baseSpeed = 8.5;
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.15, 6), new THREE.MeshStandardMaterial({ color: 0xf59e0b }));
+        bar.rotation.x = Math.PI / 2; bar.position.set(0, 0.65, 0); g.add(bar);
+        const rider = createHumanMesh(SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)], 0x1e293b, true, false);
+        rider.position.set(0, 0.62, 0.08); rider.rotation.y = Math.PI; g.add(rider);
+        [-0.62, 0.62].forEach(z => {
+          const w = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 6, 14), tireMat);
+          w.rotation.y = Math.PI / 2; w.position.set(0, 0.33, z); g.add(w);
+        });
+      }
+
+      return {
+        mesh: g, type, halfW, halfL, isBig, isSmall, baseSpeed, curSpeed: baseSpeed,
+        axis: 'ns', dir: -1, laneOffset: 0, roadCenter: 0, roadHalfW: 13.5,
+        aiPaxCount: 0, aiStealTimer: 0, honkCooldown: 0, hitCooldown: 0
+      };
+    }
+
+    const trafficPool = [];
+    const vehicleDebris = [];
+    const TRAFFIC_TYPES = [
+      'corolla', 'premio', 'bmw', 'mercedes', 'mazda',
+      'lamborghini', 'ferrari', 'porsche',
+      'yamaha', 'yamaha', 'ev_scooter', 'bicycle',
+      'rickshaw', 'rickshaw', 'cng', 'cng', 'bus', 'bus',
+      'ai_auto', 'ai_auto', 'ai_auto', 'ai_auto', 'ai_auto'
+    ];
+
+    function spawnSmallVehicleShatter(x, y, z) {
+      const cols = [0x1d4ed8, 0x059669, 0xdc2626, 0x0f172a, 0xfacc15];
+      for (let i = 0; i < 10; i++) {
+        const piece = new THREE.Mesh(
+          new THREE.BoxGeometry(0.26 + Math.random() * 0.35, 0.18 + Math.random() * 0.25, 0.26 + Math.random() * 0.4),
+          new THREE.MeshStandardMaterial({ color: cols[i % cols.length], roughness: 0.6 })
+        );
+        piece.position.set(x + (Math.random() - 0.5) * 0.9, y + 0.6, z + (Math.random() - 0.5) * 0.9);
+        scene.add(piece);
+        vehicleDebris.push({
+          mesh: piece,
+          vx: (Math.random() - 0.5) * 14,
+          vy: 4 + Math.random() * 7,
+          vz: (Math.random() - 0.5) * 14,
+          life: 2.6
+        });
+      }
+    }
+
+    function placeTrafficNearPlayer(v, px, pz, initial = false) {
+      const gx = Math.round(px / TILE_SIZE);
+      const gz = Math.round(pz / TILE_SIZE);
+      const onSide = Math.random() < 0.32;
+      const distAhead = (initial ? (Math.random() * 250 - 125) : (95 + Math.random() * 90)) * (Math.random() < 0.5 ? 1 : -1);
+
+      if (!onSide) {
+        v.axis = 'ns';
+        v.roadCenter = gx * TILE_SIZE;
+        v.roadHalfW = gx === 0 ? 13.8 : 9.6;
+        v.dir = Math.random() < 0.5 ? -1 : 1;
+        const laneChoices = gx === 0
+          ? (v.dir === -1 ? [-10.5, -6.4, -2.8] : [2.8, 6.4, 10.5])
+          : (v.dir === -1 ? [-6.5, -3.0] : [3.0, 6.5]);
+        v.laneOffset = laneChoices[Math.floor(Math.random() * laneChoices.length)];
+        v.mesh.position.set(v.roadCenter + v.laneOffset, 0, pz + distAhead);
+        v.mesh.rotation.y = v.dir === -1 ? 0 : Math.PI;
+      } else {
+        v.axis = 'ew';
+        v.roadCenter = gz * TILE_SIZE;
+        v.roadHalfW = 6.5;
+        v.dir = Math.random() < 0.5 ? 1 : -1;
+        v.laneOffset = v.dir === 1 ? 3.5 : -3.5;
+        v.mesh.position.set(px + distAhead, 0, v.roadCenter + v.laneOffset);
+        v.mesh.rotation.y = v.dir === 1 ? -Math.PI / 2 : Math.PI / 2;
+      }
+      v.curSpeed = v.baseSpeed;
+      v.aiStealTimer = 0;
+    }
+
+    for (let i = 0; i < 40; i++) {
+      const v = createTrafficVehicle(TRAFFIC_TYPES[i % TRAFFIC_TYPES.length]);
+      placeTrafficNearPlayer(v, 0, 380, true);
+      scene.add(v.mesh);
+      trafficPool.push(v);
+    }
+
+    // ==================== 48 PEDESTRIANS WITH KNOCKBACK, PAIN RECOVERY & HIDDEN 3-HIT HEALTH ====================
+    const ambientPeds = [];
+    for (let i = 0; i < 48; i++) {
+      const hm = createHumanMesh(SHIRT_COLORS[i % SHIRT_COLORS.length], PANTS_COLORS[i % PANTS_COLORS.length], false);
+      const side = i % 2 === 0 ? -1 : 1;
+      hm.position.set(side * (16.5 + Math.random() * 2.5), 0.24, 420 - Math.random() * 520);
+      scene.add(hm);
+      ambientPeds.push({
+        mesh: hm, dir: Math.random() < 0.5 ? 1 : -1, speed: 1.5 + Math.random() * 1.4,
+        state: 'walk', // walk, flying, hurt, dead
+        hp: 3, // Hidden health system (3 hits -> disappears)
+        stateTimer: 0, vx: 0, vy: 0, vz: 0, phase: Math.random() * 6
+      });
+    }
+
+    // ==================== GAME STATE ====================
+    const state = {
+      running: false, gameOver: false,
+      px: -8.5, pz: 400, py: 0, vy: 0, yaw: 0, speed: 0,
+      onFlyover: false, turboActive: false,
+      fuel: 100, // Gas / Charge %
+      activePump: null,
+      passengers: [], money: 50, totalServed: 0, hits: 0,
+      currentArea: 'শাপলা চত্বর',
+      inStand: false, activeStop: null, waitTimer: 0, waitLimit: 8.5,
+      nextBoardTimer: 0, patience: 100, fullSignalGiven: false, standCooldown: 0,
+      camMode: 0, camShake: 0, autoBroken: false,
+      keys: { left: false, right: false, gas: false, brake: false, boost: false },
+      walkingPeds: [], breakPieces: []
+    };
+
+    const elSeatCount = document.getElementById('seat-count');
+    const elSeatDots = Array.from(document.querySelectorAll('.seat-dot'));
+    const elMoney = document.getElementById('money-val');
+    const elFuel = document.getElementById('fuel-val');
+    const elArea = document.getElementById('area-val');
+    const elDestBar = document.getElementById('dest-bar');
+    const elSpeed = document.getElementById('speed-val');
+    const elSpeedPill = document.getElementById('speed-pill');
+    const elTurboBadge = document.getElementById('turbo-badge');
+    const elWeight = document.getElementById('weight-label');
+    const elStandPanel = document.getElementById('stand-panel');
+    const elStandTitle = document.getElementById('stand-title');
+    const elStandSub = document.getElementById('stand-sub');
+    const elWaitSec = document.getElementById('wait-sec');
+    const elWaitBar = document.getElementById('wait-bar');
+    const elPatiencePct = document.getElementById('patience-pct');
+    const elPatienceBar = document.getElementById('patience-bar');
+    const elRefuelPanel = document.getElementById('refuel-panel');
+    const elRefuelTitle = document.getElementById('refuel-title');
+    const elToast = document.getElementById('dialogue-toast');
+    const elRailWarning = document.getElementById('rail-warning');
+    const miniCanvas = document.getElementById('minimap-canvas');
+    const miniCtx = miniCanvas.getContext('2d');
+
+    let toastTimer = null;
+    function showDialogue(msg, duration = 2600) {
+      elToast.textContent = msg;
+      elToast.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => elToast.classList.remove('show'), duration);
+    }
+
+    function toBanglaDigits(num) {
+      const bn = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+      return String(num).replace(/\d/g, d => bn[d]);
+    }
+
+    function doManualRefuel() {
+      if (!state.activePump || !state.running) return;
+      if (state.fuel >= 99) {
+        showDialogue('⛽ ট্যাংক আগেই ফুল আছে!', 1600);
+        return;
+      }
+      if (state.money < 20) {
+        showDialogue('⚠️ গ্যাস নিতে ৳২০ লাগবে! আগে যাত্রী নামিয়ে টাকা কামান।', 2400);
+        return;
+      }
+      state.money -= 20;
+      state.fuel = Math.min(100, state.fuel + 65);
+      AudioEngine.playRefuel();
+      showDialogue(`⛽ ৳২০ দিয়ে গ্যাস নেওয়া হয়েছে! এখন গ্যাস ${toBanglaDigits(Math.round(state.fuel))}%`, 2200);
+      updateHUD();
+    }
+
+    function getNearestPassengerStop() {
+      if (state.passengers.length === 0) return null;
+      let best = null, bestD = Infinity;
+      state.passengers.forEach(p => {
+        const d = Math.hypot(p.dest.x - state.px, p.dest.z - state.pz);
+        if (d < bestD) { bestD = d; best = p.dest; }
+      });
+      return best;
+    }
+
+    function updateSeatVisuals() {
+      const count = state.passengers.length;
+      elSeatCount.textContent = `${toBanglaDigits(count)}/৬`;
+      elSeatDots.forEach((dot, i) => {
+        dot.classList.toggle('filled', i < count);
+        dot.classList.toggle('full-pulse', count === 6);
+      });
+      seatedPassengerMeshes.forEach((m, i) => { m.visible = i < count; });
+      const labels = ['খালি অটো', '১ জন (হালকা)', '২ জন', '৩ জন (মাঝারি)', '৪ জন', '৫ জন (ভারী)', '৬/৬ ফুল!'];
+      elWeight.textContent = labels[count] || '৬/৬ ফুল!';
+
+      if (count === 0) {
+        elDestBar.innerHTML = '';
+        arrowGroup.visible = false;
+      } else {
+        const grouped = {};
+        state.passengers.forEach(p => {
+          if (!grouped[p.dest.id]) grouped[p.dest.id] = { stop: p.dest, count: 0 };
+          grouped[p.dest.id].count++;
+        });
+        elDestBar.innerHTML = Object.values(grouped).map(g => {
+          const dist = Math.round(Math.hypot(g.stop.x - state.px, g.stop.z - state.pz));
+          return `<div class="dest-chip ${dist < 45 ? 'approaching' : ''}">📍 ${g.stop.name} (${toBanglaDigits(g.count)} জন • ${toBanglaDigits(dist)}মি)</div>`;
+        }).join('');
+        arrowGroup.visible = true;
+      }
+    }
+
+    function updateHUD() {
+      elMoney.textContent = `৳${toBanglaDigits(state.money)}`;
+      elFuel.textContent = `${toBanglaDigits(Math.round(state.fuel))}%`;
+      elFuel.classList.toggle('low', state.fuel < 22);
+      elArea.textContent = state.currentArea;
+      const kmh = Math.round(Math.abs(state.speed) * 2.5);
+      elSpeed.textContent = `${toBanglaDigits(kmh)} কিমি/ঘণ্টা`;
+      elSpeedPill.classList.toggle('turbo-on', state.turboActive);
+      elTurboBadge.classList.toggle('active', state.turboActive);
+    }
+
+    function drawMiniMap() {
+      const w = miniCanvas.width, h = miniCanvas.height;
+      miniCtx.fillStyle = '#0f172a'; miniCtx.fillRect(0, 0, w, h);
+      const scale = 0.24;
+      const toX = x => w / 2 + (x - state.px) * scale;
+      const toY = z => h / 2 + (z - state.pz) * scale;
+
+      const curGx = Math.round(state.px / TILE_SIZE);
+      const curGz = Math.round(state.pz / TILE_SIZE);
+      miniCtx.strokeStyle = '#334155'; miniCtx.lineWidth = 4;
+      for (let dx = -2; dx <= 2; dx++) {
+        const rx = toX((curGx + dx) * TILE_SIZE);
+        miniCtx.beginPath(); miniCtx.moveTo(rx, 0); miniCtx.lineTo(rx, h); miniCtx.stroke();
+      }
+      for (let dz = -2; dz <= 2; dz++) {
+        const rz = toY((curGz + dz) * TILE_SIZE);
+        miniCtx.beginPath(); miniCtx.moveTo(0, rz); miniCtx.lineTo(w, rz); miniCtx.stroke();
+      }
+      miniCtx.strokeStyle = '#64748b'; miniCtx.lineWidth = 6;
+      miniCtx.beginPath(); miniCtx.moveTo(toX(0), 0); miniCtx.lineTo(toX(0), h); miniCtx.stroke();
+
+      // Petrol pumps on mini-map (orange dots)
+      petrolPumps.forEach(p => {
+        const px = toX(p.x), py = toY(p.z);
+        if (px > -10 && px < w + 10 && py > -10 && py < h + 10) {
+          miniCtx.fillStyle = '#f97316';
+          miniCtx.fillRect(px - 3, py - 3, 6, 6);
+        }
+      });
+
+      WORLD_STOPS.forEach(s => {
+        const sx = toX(s.x), sy = toY(s.z);
+        if (sx < -15 || sx > w + 15 || sy < -15 || sy > h + 15) return;
+        const isDest = state.passengers.some(p => p.dest.id === s.id);
+        miniCtx.fillStyle = isDest ? '#facc15' : '#22c55e';
+        miniCtx.beginPath(); miniCtx.arc(sx, sy, isDest ? 4.5 : 3.0, 0, Math.PI * 2); miniCtx.fill();
+      });
+
+      miniCtx.save();
+      miniCtx.translate(w / 2, h / 2); miniCtx.rotate(-state.yaw);
+      miniCtx.fillStyle = state.turboActive ? '#f97316' : '#38bdf8';
+      miniCtx.beginPath(); miniCtx.moveTo(0, -6.5); miniCtx.lineTo(-4.5, 5); miniCtx.lineTo(4.5, 5); miniCtx.closePath(); miniCtx.fill();
+      miniCtx.restore();
+
+      miniCtx.fillStyle = '#94a3b8'; miniCtx.font = 'bold 10px sans-serif';
+      miniCtx.fillText('ঢাকা রাডার (কমলা=পাম্প)', 6, 13);
+    }
+
+    function spawnDisembarkingPassengers(list, autoX, autoZ) {
+      list.forEach((p, idx) => {
+        const hm = createHumanMesh(p.shirtColor, p.pantsColor, false);
+        hm.position.set(autoX - 1.4, 0.15, autoZ + (idx - 1) * 0.65);
+        scene.add(hm);
+        state.walkingPeds.push({ mesh: hm, vx: -2.4 - Math.random(), vz: (Math.random() - 0.5) * 1.4, life: 4.5, phase: idx });
+      });
+    }
+
+    function clearWalkingPassengers() { state.walkingPeds.forEach(w => scene.remove(w.mesh)); state.walkingPeds = []; }
+    function clearBreakPieces() { state.breakPieces.forEach(b => scene.remove(b.mesh)); state.breakPieces = []; }
+
+    function triggerAutoShatter() {
+      state.autoBroken = true;
+      playerAuto.visible = false;
+      const cols = [0x16a34a, 0x1e293b, 0x991b1b, 0xfacc15, 0x0f172a];
+      for (let i = 0; i < 20; i++) {
+        const piece = new THREE.Mesh(
+          new THREE.BoxGeometry(0.35 + Math.random() * 0.5, 0.22 + Math.random() * 0.35, 0.35 + Math.random() * 0.6),
+          new THREE.MeshStandardMaterial({ color: cols[i % cols.length], roughness: 0.6 })
+        );
+        piece.position.set(state.px + (Math.random() - 0.5) * 1.4, state.py + 0.8 + Math.random() * 1.1, state.pz + (Math.random() - 0.5) * 2.0);
+        scene.add(piece);
+        state.breakPieces.push({
+          mesh: piece, vx: (Math.random() - 0.5) * 16, vy: 5 + Math.random() * 9, vz: (Math.random() - 0.5) * 16,
+          rx: (Math.random() - 0.5) * 10, ry: (Math.random() - 0.5) * 10
+        });
+      }
+    }
+
+    function closeStandPanel() {
+      state.inStand = false; state.activeStop = null; state.fullSignalGiven = false; state.standCooldown = 2.6;
+      elStandPanel.classList.remove('active'); elStandPanel.style.borderColor = '#22c55e';
+    }
+
+    function generateLogbookCard(reasonText) {
+      const c = document.createElement('canvas');
+      c.width = 720; c.height = 470;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0f172a'; ctx.fillRect(0, 0, 720, 470);
+      ctx.strokeStyle = '#22c55e'; ctx.lineWidth = 6; ctx.strokeRect(14, 14, 692, 442);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(28, 28, 664, 78);
+      ctx.fillStyle = '#fde047'; ctx.font = 'bold 34px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('ঢাকা অটো লগবুক — শিফট রিপোর্ট', 360, 74);
+      ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(`শেষ অবস্থান: ${state.currentArea} • ৬ সিটের ইনফিনিট ওপেন ওয়ার্ল্ড সিমুলেটর`, 360, 128);
+      ctx.fillStyle = '#f8fafc'; ctx.font = 'bold 26px sans-serif'; ctx.fillText(reasonText, 360, 174);
+      const cards = [
+        { label: 'মোট আয়', val: `৳${toBanglaDigits(state.money)}`, col: '#4ade80' },
+        { label: 'যাত্রী পৌঁছেছেন', val: `${toBanglaDigits(state.totalServed)} জন`, col: '#38bdf8' },
+        { label: 'দুর্ঘটনা / জরিমানা', val: `${toBanglaDigits(state.hits)} বার`, col: '#f87171' }
+      ];
+      cards.forEach((b, i) => {
+        const bx = 38 + i * 222;
+        ctx.fillStyle = '#1e293b'; ctx.fillRect(bx, 212, 204, 122);
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2; ctx.strokeRect(bx, 212, 204, 122);
+        ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 16px sans-serif'; ctx.fillText(b.label, bx + 102, 246);
+        ctx.fillStyle = b.col; ctx.font = 'bold 34px sans-serif'; ctx.fillText(b.val, bx + 102, 304);
+      });
+      ctx.fillStyle = '#64748b'; ctx.font = '14px sans-serif';
+      ctx.fillText('ঢাকা অটো সিমুলেটর • নিজস্ব ওপেন ওয়ার্ল্ড এডিশন', 360, 434);
+      return c.toDataURL('image/png');
+    }
+
+    function endShift(reason) {
+      state.running = false; state.gameOver = true;
+      closeStandPanel();
+      elRefuelPanel.classList.remove('active');
+      elRailWarning.classList.remove('show');
+      AudioEngine.updateMotor(0, 0, false);
+      const url = generateLogbookCard(reason);
+      document.getElementById('newspaper-preview').src = url;
+      document.getElementById('gameover-desc').textContent = reason;
+      document.getElementById('gameover-overlay').classList.remove('hidden');
+      document.getElementById('btn-download-card').onclick = () => {
+        const a = document.createElement('a'); a.href = url; a.download = 'dhaka-auto-logbook.png'; a.click();
+      };
+    }
+
+    function resetGame() {
+      state.running = true; state.gameOver = false;
+      state.px = -8.5; state.pz = 400; state.py = 0; state.vy = 0; state.yaw = 0; state.speed = 0;
+      state.onFlyover = false; state.turboActive = false; state.fuel = 100; state.activePump = null;
+      state.passengers = []; state.money = 50; state.totalServed = 0; state.hits = 0;
+      state.currentArea = 'শাপলা চত্বর'; state.inStand = false; state.activeStop = null;
+      state.standCooldown = 0; state.camShake = 0; state.autoBroken = false;
+      playerAuto.visible = true;
+      clearWalkingPassengers(); clearBreakPieces();
+      elStandPanel.classList.remove('active'); elRefuelPanel.classList.remove('active');
+      document.getElementById('gameover-overlay').classList.add('hidden');
+      document.getElementById('start-overlay').classList.add('hidden');
+
+      updateInfiniteChunks(state.px, state.pz);
+      trafficPool.forEach(v => placeTrafficNearPlayer(v, state.px, state.pz, true));
+      updateSeatVisuals(); updateHUD();
+      showDialogue('রাস্তায় নেমেছেন! পাম্পে গিয়ে F চেপে গ্যাস নিতে পারবেন, আর র‍্যাম্প দিয়ে ফ্লাইওভারে উঠুন!', 3800);
+    }
+
+    // ==================== INPUT HANDLERS ====================
+    window.addEventListener('keydown', e => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.keys.left = true;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') state.keys.right = true;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') { state.keys.gas = true; if (state.inStand) closeStandPanel(); }
+      if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'Space') state.keys.brake = true;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') state.keys.boost = true;
+      if (e.code === 'KeyF') doManualRefuel();
+      if (e.code === 'KeyH') AudioEngine.playHorn();
+    });
+    window.addEventListener('keyup', e => {
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.keys.left = false;
+      if (e.code === 'ArrowRight' || e.code === 'KeyD') state.keys.right = false;
+      if (e.code === 'ArrowUp' || e.code === 'KeyW') state.keys.gas = false;
+      if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'Space') state.keys.brake = false;
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') state.keys.boost = false;
+    });
+
+    function bindHoldButton(id, keyName, onPress) {
+      const btn = document.getElementById(id);
+      const down = e => { e.preventDefault(); AudioEngine.init(); if (keyName) state.keys[keyName] = true; btn.classList.add('pressed'); if (onPress) onPress(); };
+      const up = e => { e.preventDefault(); if (keyName) state.keys[keyName] = false; btn.classList.remove('pressed'); };
+      btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up);
+      btn.addEventListener('pointerleave', up); btn.addEventListener('pointercancel', up);
+    }
+
+    bindHoldButton('ctrl-left', 'left');
+    bindHoldButton('ctrl-right', 'right');
+    bindHoldButton('ctrl-gas', 'gas', () => { if (state.inStand) closeStandPanel(); });
+    bindHoldButton('ctrl-brake', 'brake');
+    bindHoldButton('ctrl-boost', 'boost');
+    bindHoldButton('ctrl-horn', null, () => AudioEngine.playHorn());
+
+    document.getElementById('btn-start').addEventListener('click', () => { AudioEngine.init(); resetGame(); });
+    document.getElementById('btn-restart').addEventListener('click', () => { AudioEngine.init(); resetGame(); });
+    document.getElementById('btn-mute').addEventListener('click', () => { AudioEngine.init(); AudioEngine.toggleMute(); });
+    document.getElementById('btn-refuel').addEventListener('click', () => { AudioEngine.init(); doManualRefuel(); });
+    document.getElementById('btn-cam').addEventListener('click', () => {
+      state.camMode = (state.camMode + 1) % 2;
+      showDialogue(state.camMode === 0 ? '🎥 ক্যামেরা: স্ট্যান্ডার্ড ভিউ' : '🎥 ক্যামেরা: ওয়াইড ওপেন-ওয়ার্ল্ড ভিউ', 1500);
+    });
+    document.getElementById('btn-end-shift').addEventListener('click', () => { if (state.running) endShift('আপনি নিজেই শিফট শেষ করে লগবুক ক্লোজ করেছেন'); });
+    document.getElementById('btn-leave-early').addEventListener('click', () => { if (state.inStand) { closeStandPanel(); state.speed = 6; } });
+
+    const customInput = document.getElementById('custom-audio-input');
+    document.getElementById('btn-custom-audio').addEventListener('click', () => { AudioEngine.init(); customInput.click(); });
+    customInput.addEventListener('change', e => { if (e.target.files && e.target.files[0]) AudioEngine.loadCustomFile(e.target.files[0]); });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ==================== MAIN SIMULATION LOOP ====================
+    let lastTime = performance.now();
+
+    function updateRailwayCrossing(dt, now) {
+      railCrossing.timer -= dt;
+      const distPlayerToRail = Math.abs(state.pz - railCrossing.z);
+      if (railCrossing.state === 'open') {
+        railCrossing.barrierAngle += (Math.PI / 2.2 - railCrossing.barrierAngle) * Math.min(1, dt * 4);
+        railCrossing.lights.forEach(l => l.material.color.setHex(0x450a0a));
+        if (railCrossing.linesman) { railCrossing.linesman.userData.rightArm.rotation.z = 0; railCrossing.linesmanFlag.color.setHex(0x22c55e); }
+        elRailWarning.classList.remove('show');
+        if (railCrossing.timer <= 0) {
+          railCrossing.state = 'warning'; railCrossing.timer = 4.2;
+          railCrossing.trainDir = Math.random() < 0.5 ? 1 : -1;
+          railCrossing.trainX = railCrossing.trainDir === 1 ? -210 : 210;
+          railCrossing.trainGroup.rotation.y = railCrossing.trainDir === 1 ? 0 : Math.PI;
+          if (distPlayerToRail < 220) AudioEngine.playTrainHorn();
+        }
+      } else {
+        railCrossing.barrierAngle += (0 - railCrossing.barrierAngle) * Math.min(1, dt * 3.5);
+        const blink = Math.floor(now / 260) % 2 === 0;
+        railCrossing.lights.forEach(l => l.material.color.setHex(blink ? 0xef4444 : 0x450a0a));
+        if (railCrossing.linesman) {
+          railCrossing.linesman.userData.rightArm.rotation.z = -1.6 + Math.sin(now * 0.015) * 0.6;
+          railCrossing.linesmanFlag.color.setHex(0xef4444);
+        }
+        if (distPlayerToRail < 130) {
+          elRailWarning.classList.add('show');
+          railCrossing.bellTimer -= dt;
+          if (railCrossing.bellTimer <= 0) { AudioEngine.playRailBell(); railCrossing.bellTimer = 0.9; }
+        } else elRailWarning.classList.remove('show');
+
+        if (railCrossing.state === 'warning' && railCrossing.timer <= 0) {
+          railCrossing.state = 'closed'; railCrossing.trainActive = true; railCrossing.trainGroup.visible = true; railCrossing.hornTimer = 0.2;
+        }
+        if (railCrossing.trainActive) {
+          railCrossing.trainX += railCrossing.trainDir * 44 * dt;
+          railCrossing.trainGroup.position.x = railCrossing.trainX;
+          if (distPlayerToRail < 190) {
+            railCrossing.hornTimer -= dt;
+            if (railCrossing.hornTimer <= 0) { AudioEngine.playTrainHorn(); railCrossing.hornTimer = 3.2; }
+          }
+          if (Math.abs(state.pz - railCrossing.z) < 3.6 && Math.abs(state.px - (railCrossing.trainX - railCrossing.trainDir * 42)) < 58) {
+            AudioEngine.playHit(true); triggerAutoShatter();
+            setTimeout(() => endShift('রেলক্রসিংয়ে ট্রেনের সাথে ধাক্কা লেগে অটো ভেঙে গেছে!'), 1200);
+          }
+          if (Math.abs(railCrossing.trainX) > 250) {
+            railCrossing.trainActive = false; railCrossing.trainGroup.visible = false; railCrossing.state = 'open'; railCrossing.timer = 20;
+          }
+        }
+      }
+      railCrossing.barriers.forEach(b => { b.rotation.z = railCrossing.barrierAngle; });
+    }
+
+    function updateLivingWorld(dt, now) {
+      // Flying Airliners at Airport
+      airportPlanes.forEach(ap => {
+        ap.phase = (ap.phase + dt * 0.055) % 1;
+        const p = ap.phase;
+        ap.mesh.position.set(-150 + p * 340, p < 0.25 ? 2.4 : 2.4 + Math.pow((p - 0.25) / 0.75, 1.35) * 85, ap.baseZ + Math.sin(p * Math.PI) * 55);
+        ap.mesh.rotation.y = -Math.PI / 2 - 0.18; ap.mesh.rotation.x = p < 0.25 ? 0 : 0.22;
+      });
+
+      // Pedestrians walking across Footover Bridges
+      bridgeWalkers.forEach(bw => {
+        bw.mesh.position.x += bw.dir * bw.speed * dt;
+        if (bw.mesh.position.x > 16) { bw.dir = -1; bw.mesh.rotation.y = -Math.PI / 2; }
+        if (bw.mesh.position.x < -16) { bw.dir = 1; bw.mesh.rotation.y = Math.PI / 2; }
+        bw.phase += dt * 7;
+        const sw = Math.sin(bw.phase) * 0.45;
+        bw.mesh.userData.leftLeg.rotation.x = sw; bw.mesh.userData.rightLeg.rotation.x = -sw;
+      });
+
+      // Kids / Players playing Football on Playgrounds!
+      footballFields.forEach((ff, idx) => {
+        const t = now * 0.002 + idx;
+        ff.ball.position.set(ff.cx + Math.sin(t * 1.4) * 11, 0.36 + Math.abs(Math.sin(t * 4)) * 0.8, ff.cz + Math.cos(t * 1.1) * 7);
+        ff.players.forEach(p => {
+          const px = p.baseX + Math.sin(t + p.phase) * 4.5;
+          const pz = p.baseZ + Math.cos(t * 1.2 + p.phase) * 3.5;
+          p.mesh.position.set(px, 0.1, pz);
+          p.mesh.lookAt(ff.ball.position.x, 0.1, ff.ball.position.z);
+          const sw = Math.sin(now * 0.012 + p.phase) * 0.5;
+          p.mesh.userData.leftLeg.rotation.x = sw; p.mesh.userData.rightLeg.rotation.x = -sw;
+        });
+      });
+
+      // Small Vehicle Shatter Debris (stays briefly then disappears!)
+      for (let i = vehicleDebris.length - 1; i >= 0; i--) {
+        const d = vehicleDebris[i];
+        d.life -= dt;
+        d.vy -= 22 * dt;
+        d.mesh.position.x += d.vx * dt;
+        d.mesh.position.y = Math.max(0.18, d.mesh.position.y + d.vy * dt);
+        d.mesh.position.z += d.vz * dt;
+        d.mesh.rotation.x += 6 * dt; d.mesh.rotation.y += 5 * dt;
+        if (d.life <= 0) { scene.remove(d.mesh); vehicleDebris.splice(i, 1); }
+      }
+    }
+
+    function updateSimulation(dt, now) {
+      if (!state.running || state.gameOver) return;
+
+      updateInfiniteChunks(state.px, state.pz);
+      updateRailwayCrossing(dt, now);
+      updateLivingWorld(dt, now);
+
+      if (state.autoBroken) {
+        state.breakPieces.forEach(b => {
+          b.vy -= 22 * dt; b.mesh.position.x += b.vx * dt;
+          b.mesh.position.y = Math.max(0.2, b.mesh.position.y + b.vy * dt);
+          b.mesh.position.z += b.vz * dt; b.mesh.rotation.x += b.rx * dt; b.mesh.rotation.y += b.ry * dt;
+        });
+        return;
+      }
+
+      if (state.standCooldown > 0) state.standCooldown -= dt;
+
+      // 1. 360° Steering, Fuel Consumption & Shift Turbo
+      const loadRatio = state.passengers.length / 6;
+      const outOfFuel = state.fuel <= 0.1;
+      state.turboActive = !!(state.keys.boost && state.keys.gas && !state.inStand && !outOfFuel);
+      const maxSpeed = outOfFuel ? 5.5 : ((state.turboActive ? 46 : 25) - loadRatio * 4.2);
+      const accel = outOfFuel ? 4.5 : ((state.turboActive ? 28 : 13.5) - loadRatio * 2.5);
+
+      if (!state.inStand) {
+        if (state.keys.gas) {
+          state.speed = Math.min(maxSpeed, state.speed + accel * dt);
+          if (!outOfFuel) {
+            state.fuel = Math.max(0, state.fuel - (state.turboActive ? 1.85 : 0.65) * dt);
+            if (state.fuel <= 0.1) showDialogue('⛽ গ্যাস শেষ! কাছের পেট্রোল পাম্পে গিয়ে F চেপে গ্যাস নিন।', 3000);
+          }
+        } else if (state.keys.brake) {
+          if (state.speed > 0.6) state.speed = Math.max(0, state.speed - 28 * dt);
+          else state.speed = Math.max(-10, state.speed - 11 * dt);
+        } else {
+          if (state.speed > 0) state.speed = Math.max(0, state.speed - 5.5 * dt);
+          else if (state.speed < 0) state.speed = Math.min(0, state.speed + 7 * dt);
+        }
+
+        const steerFactor = Math.min(1, Math.abs(state.speed) / 3.5);
+        const turnRate = 2.05 * steerFactor * (state.speed >= 0 ? 1 : -1);
+        if (state.keys.left) state.yaw += turnRate * dt;
+        if (state.keys.right) state.yaw -= turnRate * dt;
+
+        let nextX = state.px - Math.sin(state.yaw) * state.speed * dt;
+        let nextZ = state.pz - Math.cos(state.yaw) * state.speed * dt;
+
+        // Flyover Ramp & Elevated Deck Surface Elevation!
+        const flyY = getFlyoverDeckY(nextX, nextZ);
+        if (flyY !== null) {
+          // Enter flyover smoothly from either ramp end (when deck is near ground) or stay on flyover if already elevated
+          if (state.onFlyover || flyY < 1.6) {
+            state.onFlyover = flyY > 0.15;
+            if (state.onFlyover && flyY > 2.0) {
+              // Keep inside flyover guardrails when elevated
+              nextX = Math.max(-4.8, Math.min(4.8, nextX));
+            }
+          }
+        } else {
+          state.onFlyover = false;
+        }
+
+        // Rail Barrier Stop
+        if (!state.onFlyover && railCrossing.state !== 'open' && Math.abs(nextX) < 17) {
+          if ((state.pz >= railCrossing.z + 6.5 && nextZ < railCrossing.z + 7.8) || (state.pz <= railCrossing.z - 6.5 && nextZ > railCrossing.z - 7.8)) {
+            nextZ = state.pz; state.speed = 0;
+            showDialogue('🚧 রেল ব্লকার নামানো আছে! ট্রেন যাওয়া পর্যন্ত অপেক্ষা করুন।', 1800);
+          }
+        }
+
+        state.px = nextX; state.pz = nextZ;
+      }
+
+      // Compute Ground / Flyover Surface Height + Speed Bump Jump
+      const baseSurfaceY = state.onFlyover ? (getFlyoverDeckY(state.px, state.pz) || 0) : 0;
+      if (!state.onFlyover && state.py <= 0.05 && Math.abs(state.speed) > 8) {
+        for (const b of speedBumps) {
+          const hit = b.rotY === 0 ? (Math.abs(state.pz - b.z) < 0.85 && Math.abs(state.px - b.x) < b.w / 2) : (Math.abs(state.px - b.x) < 0.85 && Math.abs(state.pz - b.z) < b.w / 2);
+          if (hit) {
+            state.vy = Math.min(8.5, Math.abs(state.speed) * 0.25);
+            state.py = 0.08; AudioEngine.playJump(); break;
+          }
+        }
+      }
+      if (state.vy > 0 || state.py > baseSurfaceY + 0.05) {
+        state.vy -= 21 * dt;
+        state.py += state.vy * dt;
+        if (state.py <= baseSurfaceY) { state.py = baseSurfaceY; state.vy = 0; }
+      } else {
+        state.py = baseSurfaceY;
+      }
+
+      playerAuto.position.set(state.px, state.py, state.pz);
+      playerAuto.rotation.y = state.yaw;
+      playerAuto.rotation.x = state.vy !== 0 ? Math.max(-0.26, Math.min(0.26, state.vy * 0.04)) : 0;
+      playerAuto.userData.wheels.forEach(w => { w.rotation.x -= state.speed * dt * 2.1; });
+      AudioEngine.updateMotor(Math.abs(state.speed), loadRatio, state.turboActive);
+
+      // Petrol Pump Detection (Manual Press F Required!)
+      let foundPump = null;
+      if (!state.onFlyover && Math.abs(state.speed) < 2.2) {
+        for (const p of petrolPumps) {
+          if (Math.hypot(state.px - p.x, state.pz - p.z) < 11.5) { foundPump = p; break; }
+        }
+      }
+      state.activePump = foundPump;
+      if (foundPump) {
+        elRefuelTitle.textContent = `⛽ ${foundPump.name}`;
+        elRefuelPanel.classList.add('active');
+      } else {
+        elRefuelPanel.classList.remove('active');
+      }
+
+      // Nearest Area Name
+      let closestStop = WORLD_STOPS[0], closestDist = Infinity;
+      for (const s of WORLD_STOPS) {
+        const d = Math.hypot(s.x - state.px, s.z - state.pz);
+        if (d < closestDist) { closestDist = d; closestStop = s; }
+      }
+      state.currentArea = state.onFlyover ? `${closestStop.name} (ফ্লাইওভার)` : closestStop.name;
+
+      // 3D Arrow
+      const targetStop = getNearestPassengerStop();
+      if (targetStop) {
+        const worldAngle = Math.atan2(-(targetStop.x - state.px), -(targetStop.z - state.pz));
+        arrowGroup.rotation.y = worldAngle - state.yaw;
+        arrowGroup.position.y = 3.55 + Math.sin(now * 0.006) * 0.22;
+      }
+
+      // 2. Manual Stop Boarding & Drop-Off
+      if (!state.onFlyover && !state.inStand && state.standCooldown <= 0 && Math.abs(state.speed) < 1.8) {
+        for (const s of WORLD_STOPS) {
+          if (Math.hypot(s.x - state.px, s.z - state.pz) < 11.0) {
+            const sv = standVisuals.get(s.id);
+            const dropList = state.passengers.filter(p => p.dest.id === s.id);
+            if (dropList.length > 0) {
+              const earned = dropList.reduce((acc, p) => acc + p.fare, 0);
+              state.money += earned; state.totalServed += dropList.length;
+              state.passengers = state.passengers.filter(p => p.dest.id !== s.id);
+              spawnDisembarkingPassengers(dropList, state.px, state.pz);
+              AudioEngine.playCoin();
+              showDialogue(`🎉 ${s.name}-এ ${toBanglaDigits(dropList.length)} জন নামলেন! +৳${toBanglaDigits(earned)}`, 2800);
+              updateSeatVisuals();
+            }
+            if (sv && sv.waitingList.length > 0 && state.passengers.length < 6) {
+              state.inStand = true; state.activeStop = s; state.waitTimer = 0; state.waitLimit = 8.5;
+              state.nextBoardTimer = 0.7; state.patience = 100; state.fullSignalGiven = false;
+              elStandPanel.classList.add('active');
+              elStandTitle.textContent = `🟢 ${s.name} স্ট্যান্ডে থেমেছেন — যাত্রী উঠছে...`;
+              elStandSub.textContent = '৬ জন ভরলে সিগন্যাল পাবেন, অথবা W / ↑ চেপে টান দিন!';
+            } else if (dropList.length > 0) state.standCooldown = 2.5;
+            break;
+          }
+        }
+      }
+
+      if (state.inStand && state.activeStop) {
+        const sv = standVisuals.get(state.activeStop.id);
+        state.waitTimer += dt; state.nextBoardTimer -= dt;
+        state.patience = Math.max(0, 100 - (state.waitTimer / state.waitLimit) * 100);
+        if (state.nextBoardTimer <= 0 && state.passengers.length < 6 && sv && sv.waitingList.length > 0) {
+          const person = sv.waitingList.pop(); person.mesh.visible = false;
+          const candidates = WORLD_STOPS.filter(st => st.id !== state.activeStop.id && Math.hypot(st.x - state.px, st.z - state.pz) < 1100);
+          const pool = candidates.length > 0 ? candidates : WORLD_STOPS.filter(st => st.id !== state.activeStop.id);
+          const dest = pool[Math.floor(Math.random() * pool.length)];
+          state.passengers.push({ dest, fare: dest.fare, shirtColor: person.shirtColor, pantsColor: person.pantsColor });
+          AudioEngine.playBoard(); updateSeatVisuals();
+          showDialogue(`"${dest.name} যাবো মামা!" (${toBanglaDigits(state.passengers.length)}/৬)`, 2000);
+          if (state.passengers.length >= 6) {
+            state.fullSignalGiven = true; AudioEngine.playFullSignal();
+            elStandPanel.style.borderColor = '#facc15';
+            elStandTitle.textContent = '✅ ৬/৬ যাত্রী পূর্ণ! গ্রিন সিগন্যাল!';
+            elStandSub.textContent = 'এখন W / ↑ বা ⚡ টান বাটন চেপে গাড়ি ছাড়ুন!';
+          } else if (sv.waitingList.length === 0) {
+            elStandTitle.textContent = `🟢 স্ট্যান্ডের সবাই উঠেছেন (${toBanglaDigits(state.passengers.length)}/৬)`;
+            elStandSub.textContent = 'টান দিন (W / ↑) এবং অন্য স্ট্যান্ডে যান!';
+          } else state.nextBoardTimer = 1.05;
+        }
+        elWaitSec.textContent = toBanglaDigits(Math.max(0, state.waitLimit - state.waitTimer).toFixed(1));
+        elWaitBar.style.width = `${Math.min(100, (state.waitTimer / state.waitLimit) * 100)}%`;
+        elPatiencePct.textContent = `${toBanglaDigits(Math.round(state.patience))}%`;
+        elPatienceBar.style.width = `${state.patience}%`;
+        if (!state.fullSignalGiven && state.waitTimer >= state.waitLimit) {
+          AudioEngine.playAngry(); showDialogue('যাত্রী বললো: "মামা, আর কত দাঁড়াবেন? টান দেন!"', 2400); closeStandPanel();
+        }
+      }
+
+      // 3. SMART TRAFFIC STRICTLY ON ROADS + SMALL VEHICLE SHATTER ON HIT!
+      for (let i = 0; i < trafficPool.length; i++) {
+        const v = trafficPool[i];
+        if (v.hitCooldown > 0) v.hitCooldown -= dt;
+        const distToPlayer = Math.hypot(v.mesh.position.x - state.px, v.mesh.position.z - state.pz);
+        if (distToPlayer > 230) { placeTrafficNearPlayer(v, state.px, state.pz, false); continue; }
+
+        // Rival AI Auto stealing passengers
+        if (v.type === 'ai_auto') {
+          if (v.aiStealTimer > 0) { v.aiStealTimer -= dt; v.curSpeed = 0; }
+          else if (v.aiPaxCount < 6) {
+            for (const s of WORLD_STOPS) {
+              const sv = standVisuals.get(s.id);
+              if (!sv || sv.waitingList.length === 0) continue;
+              if (Math.hypot(v.mesh.position.x - s.x, v.mesh.position.z - s.z) < 14) {
+                const stolen = sv.waitingList.pop(); stolen.mesh.visible = false;
+                if (v.mesh.userData.aiSeats && v.mesh.userData.aiSeats[v.aiPaxCount]) v.mesh.userData.aiSeats[v.aiPaxCount].visible = true;
+                v.aiPaxCount++; v.aiStealTimer = 2.6; v.curSpeed = 0;
+                if (distToPlayer < 85) showDialogue(`⚠️ অন্য অটো ${s.name} থেকে যাত্রী তুলে নিয়ে গেল!`, 2400);
+                break;
+              }
+            }
+          }
+        }
+
+        let blockedByRail = false;
+        if (v.axis === 'ns' && railCrossing.state !== 'open' && Math.abs(v.mesh.position.x) < 17) {
+          const dRail = (railCrossing.z - v.mesh.position.z) * v.dir;
+          if (dRail > 6 && dRail < 20) blockedByRail = true;
+        }
+
+        let targetSpeed = blockedByRail || v.aiStealTimer > 0 ? 0 : v.baseSpeed;
+        let steerAway = 0;
+
+        // Yield / Overtake around player (only if on same elevation!)
+        if (Math.abs(state.py - v.mesh.position.y) < 2.2) {
+          if (v.axis === 'ns') {
+            const along = (state.pz - v.mesh.position.z) * v.dir;
+            const lat = state.px - v.mesh.position.x;
+            if (along > 0.5 && along < 25 && Math.abs(lat) < v.halfW + 1.45) {
+              if (!v.isBig && along > 7.5 && Math.abs(state.speed) < v.baseSpeed * 0.75) {
+                steerAway = lat >= 0 ? -4.5 : 4.5;
+                targetSpeed = Math.min(targetSpeed, v.baseSpeed * 0.78);
+              } else {
+                targetSpeed = along < 9.5 ? 0 : Math.max(0, Math.abs(state.speed) * 0.6);
+              }
+            }
+          } else {
+            const along = (state.px - v.mesh.position.x) * v.dir;
+            const lat = state.pz - v.mesh.position.z;
+            if (along > 0.5 && along < 23 && Math.abs(lat) < v.halfW + 1.45) {
+              if (!v.isBig && along > 7.5) { steerAway = lat >= 0 ? -4.0 : 4.0; targetSpeed = Math.min(targetSpeed, v.baseSpeed * 0.75); }
+              else targetSpeed = along < 9.5 ? 0 : Math.max(0, Math.abs(state.speed) * 0.6);
+            }
+          }
+        }
+
+        // Yield to vehicle ahead
+        for (let j = 0; j < trafficPool.length; j++) {
+          if (i === j) continue;
+          const o = trafficPool[j];
+          if (o.axis !== v.axis || o.dir !== v.dir) continue;
+          const along = v.axis === 'ns' ? (o.mesh.position.z - v.mesh.position.z) * v.dir : (o.mesh.position.x - v.mesh.position.x) * v.dir;
+          const lat = v.axis === 'ns' ? Math.abs(o.mesh.position.x - v.mesh.position.x) : Math.abs(o.mesh.position.z - v.mesh.position.z);
+          if (along > 0 && along < v.halfL + o.halfL + 5.5 && lat < v.halfW + o.halfW + 0.5) {
+            targetSpeed = Math.min(targetSpeed, along < v.halfL + o.halfL + 2.5 ? 0 : o.curSpeed * 0.85);
+          }
+        }
+
+        v.curSpeed += (targetSpeed - v.curSpeed) * Math.min(1, dt * 6);
+        if (v.axis === 'ns') {
+          v.mesh.position.z += v.dir * v.curSpeed * dt;
+          if (steerAway !== 0) {
+            // Strictly clamp AI vehicles inside the paved road width!
+            const minX = v.roadCenter - v.roadHalfW + v.halfW;
+            const maxX = v.roadCenter + v.roadHalfW - v.halfW;
+            v.mesh.position.x = Math.max(minX, Math.min(maxX, v.mesh.position.x + steerAway * dt));
+          }
+        } else {
+          v.mesh.position.x += v.dir * v.curSpeed * dt;
+          if (steerAway !== 0) {
+            const minZ = v.roadCenter - v.roadHalfW + v.halfW;
+            const maxZ = v.roadCenter + v.roadHalfW - v.halfW;
+            v.mesh.position.z = Math.max(minZ, Math.min(maxZ, v.mesh.position.z + steerAway * dt));
+          }
+        }
+
+        // Solid Collision Check (only if on same vertical level!)
+        if (Math.abs(state.py - v.mesh.position.y) < 2.2) {
+          const dx = state.px - v.mesh.position.x;
+          const dz = state.pz - v.mesh.position.z;
+          const minW = v.halfW + 0.95, minL = v.halfL + 1.85;
+          if (Math.abs(dx) < minW && Math.abs(dz) < minL) {
+            // SMALLER VEHICLE SHATTERS & DISAPPEARS!
+            if (v.isSmall && Math.abs(state.speed) > 4.5) {
+              AudioEngine.playHit(false);
+              spawnSmallVehicleShatter(v.mesh.position.x, v.mesh.position.y, v.mesh.position.z);
+              placeTrafficNearPlayer(v, state.px, state.pz, false);
+              state.camShake = 0.35; state.hits++; state.money = Math.max(0, state.money - 10);
+              showDialogue('💥 ছোট গাড়ি ভেঙে চুরমার হয়ে গেল! জরিমানা -৳১০', 1900);
+              continue;
+            }
+
+            const overlapX = minW - Math.abs(dx), overlapZ = minL - Math.abs(dz);
+            if (overlapX < overlapZ) state.px += (dx >= 0 ? 1 : -1) * (overlapX + 0.15);
+            else state.pz += (dz >= 0 ? 1 : -1) * (overlapZ + 0.15);
+            v.curSpeed = 0;
+
+            if (v.hitCooldown <= 0) {
+              v.hitCooldown = 1.4;
+              if (v.isBig && Math.abs(state.speed) > 6) {
+                AudioEngine.playHit(true); state.camShake = 0.95; triggerAutoShatter();
+                setTimeout(() => endShift('বড় বাসের সাথে ধাক্কায় আপনার অটো চূর্ণবিচূর্ণ হয়ে গেছে!'), 1200);
+                return;
+              } else {
+                AudioEngine.playHit(false); state.camShake = 0.32; state.hits++;
+                state.money = Math.max(0, state.money - 10); state.speed *= 0.25;
+                showDialogue('💥 ধাক্কা লেগেছে! জরিমানা -৳১০', 1800);
+              }
+            }
+          }
+        }
+      }
+
+      // 4. PEDESTRIAN KNOCKBACK -> FALL & PAIN RECOVERY -> 3-HIT HIDDEN HEALTH DISAPPEAR!
+      ambientPeds.forEach(ap => {
+        if (ap.state === 'flying') {
+          ap.vy -= 22 * dt;
+          ap.mesh.position.x += ap.vx * dt;
+          ap.mesh.position.y += ap.vy * dt;
+          ap.mesh.position.z += ap.vz * dt;
+          ap.mesh.rotation.x += 6.5 * dt;
+          if (ap.mesh.position.y <= 0.28) {
+            ap.mesh.position.y = 0.28;
+            ap.mesh.rotation.x = Math.PI / 2; // Lying fallen on ground in pain
+            ap.state = ap.hp <= 0 ? 'dead' : 'hurt';
+            ap.stateTimer = ap.hp <= 0 ? 1.6 : 2.3;
+          }
+        } else if (ap.state === 'hurt') {
+          ap.stateTimer -= dt;
+          // Subtle pain writhing on the ground
+          ap.mesh.rotation.z = Math.sin(now * 0.02) * 0.15;
+          if (ap.stateTimer <= 0) {
+            ap.state = 'walk';
+            ap.mesh.rotation.set(0, 0, 0);
+            ap.mesh.position.y = 0.24;
+          }
+        } else if (ap.state === 'dead') {
+          ap.stateTimer -= dt;
+          if (ap.stateTimer <= 0) {
+            // Disappears after 3 hits, recycles fresh far away
+            ap.state = 'walk'; ap.hp = 3;
+            ap.mesh.rotation.set(0, 0, 0); ap.mesh.position.y = 0.24;
+            const gx = Math.round(state.px / TILE_SIZE);
+            const side = Math.random() < 0.5 ? -1 : 1;
+            ap.mesh.position.set(gx * TILE_SIZE + side * 17.5, 0.24, state.pz - 120 - Math.random() * 50);
+          }
+        } else {
+          ap.mesh.position.z += ap.dir * ap.speed * dt;
+          ap.mesh.rotation.y = ap.dir > 0 ? 0 : Math.PI;
+          ap.phase += dt * 7;
+          const sw = Math.sin(ap.phase) * 0.45;
+          ap.mesh.userData.leftLeg.rotation.x = sw; ap.mesh.userData.rightLeg.rotation.x = -sw;
+
+          if (Math.hypot(ap.mesh.position.x - state.px, ap.mesh.position.z - state.pz) > 155) {
+            const gx = Math.round(state.px / TILE_SIZE);
+            const side = Math.random() < 0.5 ? -1 : 1;
+            const halfR = gx === 0 ? 15.5 : 11;
+            ap.mesh.position.set(gx * TILE_SIZE + side * (halfR + 1.5 + Math.random() * 2.5), 0.24, state.pz + (Math.random() - 0.5) * 180);
+          }
+
+          if (!state.onFlyover && Math.hypot(ap.mesh.position.x - state.px, ap.mesh.position.z - state.pz) < 1.9 && Math.abs(state.speed) > 4) {
+            ap.hp--;
+            ap.state = 'flying';
+            ap.vx = -Math.sin(state.yaw) * 13 + (Math.random() - 0.5) * 5;
+            ap.vy = 9.5;
+            ap.vz = -Math.cos(state.yaw) * 13;
+            AudioEngine.playHit(false);
+            state.money = Math.max(0, state.money - 15); state.hits++;
+            showDialogue(ap.hp <= 0 ? '⚠️ পথচারী গুরুতর আহত হয়ে গায়েব হয়ে গেল! -৳১৫' : '⚠️ পথচারীকে ধাক্কা! পড়ে ব্যথা পেয়ে আবার উঠছে... -৳১৫', 2000);
+          }
+        }
+      });
+
+      // 5. Disembarking Passengers Walking Away
+      for (let i = state.walkingPeds.length - 1; i >= 0; i--) {
+        const wp = state.walkingPeds[i];
+        wp.life -= dt; wp.mesh.position.x += wp.vx * dt; wp.mesh.position.z += wp.vz * dt; wp.phase += dt * 8;
+        const sw = Math.sin(wp.phase) * 0.55;
+        wp.mesh.userData.leftLeg.rotation.x = sw; wp.mesh.userData.rightLeg.rotation.x = -sw;
+        if (wp.life <= 0) { scene.remove(wp.mesh); state.walkingPeds.splice(i, 1); }
+      }
+
+      // 6. Camera Follow + Dynamic Turbo FOV
+      const targetFov = state.turboActive ? 69 : 56;
+      if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 6); camera.updateProjectionMatrix(); }
+      const camDist = state.camMode === 0 ? 11.2 : 16.5;
+      const camH = state.camMode === 0 ? 5.6 : 9.2;
+      let shakeX = 0, shakeY = 0;
+      if (state.camShake > 0) { state.camShake = Math.max(0, state.camShake - dt * 1.8); shakeX = (Math.random() - 0.5) * state.camShake; shakeY = (Math.random() - 0.5) * state.camShake; }
+      camera.position.x += (state.px + Math.sin(state.yaw) * camDist + shakeX - camera.position.x) * Math.min(1, dt * 7);
+      camera.position.y += (camH + state.py + shakeY - camera.position.y) * Math.min(1, dt * 7);
+      camera.position.z += (state.pz + Math.cos(state.yaw) * camDist - camera.position.z) * Math.min(1, dt * 7);
+      camera.lookAt(state.px - Math.sin(state.yaw) * 14, 1.8 + state.py, state.pz - Math.cos(state.yaw) * 14);
+
+      sunLight.position.set(state.px + 85, 130, state.pz + 80);
+      sunLight.target.position.set(state.px, 0, state.pz);
+
+      updateHUD(); drawMiniMap();
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      if (state.running) updateSimulation(dt, now);
+      else { camera.position.set(state.px + 12, 8.5, state.pz + 18); camera.lookAt(state.px, 2, state.pz - 12); drawMiniMap(); }
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => { updateSeatVisuals(); updateHUD(); requestAnimationFrame(animate); };
+  })();
+  </script>
+</body>
+</html>
